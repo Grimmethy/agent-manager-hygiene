@@ -124,6 +124,7 @@ Replace the temp-file tests with ones that pass a fileExists mock (e.g., returns
 
 Benefits:
 Tests no longer touch the filesystem, run faster, and directly verify the injection contract.
+
 ### AC-13 · Extract responsibilities from `nextPerformanceReviewTask` into focused sub-functions
 Strength: Strong
 Files: src/performance-review.js
@@ -241,3 +242,20 @@ Document the threshold and failure mode of `isLikelyMinified`. Add test cases in
 Makes the heuristic's behavior explicit and maintainable. Prevents silent skipping of legitimate files or wasted cycles on minified code. Provides a foundation for future threshold adjustments with clear test coverage.
 
 NOTE: Flag 4 (AC-005's null-byte heuristic may duplicate `isLikelyMinified`) was not applied because the corrected draft already includes a note acknowledging this possibility without making it a blocker; the heuristic can still be added with a verification step to confirm it doesn't duplicate existing functionality.
+
+### AC-21 · extractBraceBody must handle nested braces in strings, template literals, and regex literals
+Strength: Strong
+
+**Strength:** Strong
+**Files:** `src/function-length-scan.js`, `src/function-length-scan.test.js`
+
+**Problem:**
+`extractBraceBody` is the single point of correctness for function-body span detection in `function-length-scan.js`. If it does not track string, template-literal, and regex-literal state while scanning for braces, it will misidentify the closing brace of a function that contains nested braces inside a template literal or regex literal. This produces wrong `lengthLines` values and causes the review stage to receive truncated or oversized snippets. The function has no visible test coverage for these edge cases, and no documented contract specifying which lexical contexts it must respect.
+
+**Solution:**
+Audit `extractBraceBody` (defined in `src/function-length-scan.js` or a dependency) for correct handling of nested braces inside template literals, regex literals, and strings. Add test cases in `src/function-length-scan.test.js` that exercise functions containing nested braces in template literals and regex literals. Document the function's contract (what lexical contexts it handles, what it does not). If the current implementation lacks state tracking for these contexts, fix it.
+
+**Benefits:**
+Eliminates a class of silent correctness bugs in the function-length scan. Provides a verifiable contract for `extractBraceBody` so future changes can be validated. Ensures the review stage receives accurate function body snippets.
+
+---
