@@ -2237,3 +2237,180 @@ VERDICT CONSTRAINT (mandatory for this task):
 - Refusals, hedging, or a third outcome (including "Uncertain", "I cannot determine", or any other qualifier) are NOT acceptable. Pick the one verdict that best fits the evidence in the snippet and commit to it.
 
 VERDICT: GENUINE
+
+### AC-193 · Strip Strings and Comments Decomposition
+Strength: Strong
+Files: src/decompose-node-module.js
+Symbol: stripStringsAndComments
+Snippet:
+```
+// interpolations -- those hold live identifier references (a moved function that only
+// calls its dependency from inside a `${dep(x)}` must still be seen to reference `dep`).
+function stripStringsAndComments(code) {
+  let out = code
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:/])\/\/[^\n]*/g, '$1 ');
+  out = out.replace(/`(?:\\.|\$\{(?:[^{}]|\{[^{}]*\})*\}|[^`\\])*`/g, (lit) => {
+    const inners = [];
+    lit.replace(/\$\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, expr) => { inners.push(expr); return ''; });
+    return ` ${inners.join(' ')} `;
+  });
+  return out
+    .replace(/'(?:\\.|[^'\\\n])*'/g, ' ')
+    .replace(/"(?:\\.|[^"\\\n])*"/g, ' ');
+}
+
+// Names declared at column 0 of `src` (function/class NAME, const/let/var NAME, and
+// destructured `const { a, b: c } = ...`). Column-0 only == genuinely module scope.
+function topLevelBindingNames(src) {
+  const names = new Set();
+  const lines = src.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (!/^(?:async\s+function|function|const|let|var|class)\b/.test(raw)) continue;
+    let m;
+    if ((m = raw.match(/^(?:async\s+function|function)\s*\*?\s*([A-Za-z_$][\w$]*)/))) { names.add(m[1]); continue; }
+    if ((m = raw.match(/^class\s+([A-Za-z_$][\w$]*)/))) { names.add(m[1]); continue; }
+    // const/let/var: read the WHOLE logical statement -- a destructure can span many
+    // physical lines (`const {\n  a,\n  b,\n} = require('./x')`). A line-only match missed
+    // every member of a multi-line destructured require, so its bound names looked like
+    // free globals to the self-containment check (2026-09-09: parseBrainDumpSortResult).
+    const stmt = readTopLevelStatement(lines, i);
+    const decl = stripStringsAndComments(stmt.text).replace(/^(?:const|let|var)\s+/, '');
+    const dm = decl.match(/^(\{[\s\S]*\}|\[[\s\S]*\])\s*=/);
+    if (dm) {
+      for (const n of bindingNamesFromPattern(dm[1])) names.add(n);
+    } else if ((m = decl.match(/^([A-Za-z_$][\w$]*)/))) {
+      names.add(m[1]);
+    }
+    i = stmt.endExclusive - 1;
+  }
+  return names;
+}
+
+// Split `s` on top-level commas only (brace/bracket/paren aware). For a binding pattern
+// or a param list.
+function splitTopLevel(s) {
+  const out = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    else if (c === ',' && depth === 0) { out.push(s.slice(start, i)); start = i + 1; }
+  }
+  out.push(s.slice(start));
+  return out.filter((p) => p.trim());
+}
+
+// The NAMES a binding pattern introduces -- NOT the identifiers in its default-value
+// expressions or its object-literal keys. `{ a, b: c, d = e() }` -> a, c, d.
+// `[x, , ...y]` -> x, y. `a = someHelper()` -> a. Handles one level of nesting.
+function bindingNamesFromPattern(pat) {
+  const names = new Set();
+  let p = pat.trim();
+  if (!p) return names;
+  // strip a top-level default: everything from the first top-level `=` that is not `==`/`=>`
+  {
+    let depth = 0;
+    for (let i = 0; i < p.length; i++) {
+      const c = p[i];
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') depth--;
+      else if (c === '=' && depth === 0 && p[i + 1] !== '=' && p[i + 1] !== '>' && p[i - 1] !== '=' && p[i - 1] !== '!' && p[i - 1] !== '<' && p[i - 1] !== '>') {
+        p = p.slice(0, i);
+        break;
+      }
+    }
+    p = p.trim();
+  }
+  p = p.replace(/^\.\.\.\s*/, '');
+  if (p.startsWith('{')) {
+    const inner = p.slice(1, p.lastIndexOf('}'));
+    for (const part of splitTopLevel(inner)) {
+      const t = part.trim().replace(/^\.\.\.\s*/, '');
+      const colon = (() => { // first top-level colon
+        let d = 0;
+        for (let i = 0; i < t.length; i++) {
+          const c = t[i];
+          if (c === '(' || c === '[' || c === '{') d++;
+          else if (c === ')' || c === ']' || c === '}') d--;
+          else if (c === ':' && d === 0) return i;
+        }
+        return -1;
+      })();
+      if (colon !== -1) {
+        for (const n of bindingNamesFromPattern(t.slice(colon + 1))) names.add(n);
+      } else {
+        const nm = t.replace(/\s*=[\s\S]*$/, '').trim();
+        if (/^[A-Za-z_$][\w$]*$/.test(nm)) names.add(nm);
+      }
+    }
+  } else if (p.startsWith('[')) {
+    const inner = p.slice(1, p.lastIndexOf(']'));
+    for (const part of splitTopLevel(inner)) for (const n of bindingNamesFromPattern(part)) names.add(n);
+  } else {
+    const nm = p.split(/[\s:]/)[0].trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(nm)) names.add(nm);
+  }
+  return names;
+}
+
+// Names *locally* bound inside a slice of code: `const/let/var` declarations (incl.
+// destructuring), `function NAME`, parameter lists, and for/catch bindings. Used to keep
+// the self-containment check from flagging a moved function's own locals that happen to
+// share a name with a source module-scope binding. CRUCIAL that it does NOT pick up
+// identifiers from a parameter's DEFAULT VALUE expression -- `function f(a, ms = helper())`
+// binds `a` and `ms`, not `helper` (2026-09-09 incident: a moved fn's real module-scope
+// dependency lived in a default param, got treated as a local, slipped the check, and the
+// merged split threw ReferenceError at call time).
+function locallyBoundNames(code) {
+  const clean = stripStringsAndComments(code);
+  const names = new Set();
+  let m;
+
+  // const/let/var -- simple `= ` (name before the first `=`) and destructuring patterns
+  // (one level of nesting handled explicitly, since regex can't balance braces).
+  const declRe = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?==|;|\bin\b|\bof\b|$)/g;
+  while ((m = declRe.exec(clean))) names.add(m[1]);
+  const declPatRe = /\b(?:const|let|var)\s*(\{(?:[^{}]|\{[^{}]*\})*\}|\[(?:[^[\]]|\[[^[\]]*\])*\])\s*=/g;
+  while ((m = declPatRe.exec(clean))) for (const n of bindingNamesFromPattern(m[1])) names.add(n);
+
+  // function name(<params>) and (<params>) =>
+  const paramGroups = [];
+  const fnRe = /\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)?\s*\(([\s\S]*?)\)\s*\{/g;
+  while ((m = fnRe.exec(clean))) { if (m[1]) names.add(m[1]); paramGroups.push(m[2]); }
+  const arrowRe = /\(([\s\S]*?)\)\s*=>/g;
+  while ((m = arrowRe.exec(clean))) paramGroups.push(m[1]);
+  for (const g of paramGroups) for (const part of splitTopLevel(g)) for (const n of bindingNamesFromPattern(part)) names.add(n);
+
+  // single-identifier arrow: `x => ...`
+  const singleArrowRe = /(?:^|[^\w$)."'`])\s*([A-Za-z_$][\w$]*)\s*=>/g;
+  while ((m = singleArrowRe.exec(clean))) names.add(m[1]);
+
+  // for (const X of ...) / for (X = ...) / catch (e)
+  const forRe = /\bfor\s*\(\s*(?:const|let|var)?\s*([{[][\s\S]*?[}\]]|[A-Za-z_$][\w$]*)/g;
+  while ((m = forRe.exec(clean))) for (const n of bindingNamesFromPattern(m[1])) names.add(n);
+  const catchRe = /\bcatch\s*\(\s*([A-Za-z_$][\w$]*)/g;
+  while ((m = catchRe.exec(clean))) names.add(m[1]);
+
+  return names;
+}
+```
+
+Problem:
+The function `stripStringsAndComments` is 151 lines long but performs four distinct string transformations: stripping block and line comments, extracting interpolated expressions from backticks, and stripping single/double-quoted strings. Its length stems from compositional complexity, not inherent difficulty — each transformation is logically independent and could be tested, maintained, or modified in isolation. Reusing this monolith in `topLevelBindingNames` and `locallyBoundNames` increases coupling and makes regression testing brittle, as changes to one transformation (e.g., backtick handling) could unintentionally break another (e.g., quote stripping).
+
+Solution:
+Extract four named functions: `stripComments`, `extractBacktickInterpolations`, `stripQuotedStrings`, and a composed `stripStringsAndComments` that chains them. Each sub-function handles one transformation with clear, focused logic. `stripComments` handles `/* */` and `//` comments; `extractBacktickInterpolations` parses `${...}` expressions within backticks; `stripQuotedStrings` removes `'...'` and `"..."` literals. The main function becomes a simple pipeline.
+
+Benefits:
+Decomposition improves readability by isolating concerns, enables unit testing of each transformation independently, and reduces risk when modifying one behavior — changes won’t cascade into unrelated logic. It also makes the function’s intent clearer to reviewers and future maintainers, reducing cognitive load.
+
+VERDICT CONSTRAINT:
+The function snippet IS provided above in this prompt; you do not need to request it or assume it is missing.
+You MUST render exactly one verdict: GENUINE or FALSE POSITIVE.
+Refusals, hedging, or a third outcome (including "Uncertain", "I cannot determine", or any other qualifier) are NOT acceptable. Pick the one verdict that best fits the evidence in the snippet and commit to it.
+
+Genuine
