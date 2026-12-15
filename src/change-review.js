@@ -123,6 +123,16 @@ function enumerateUnits(repoRoot, mainBranch, sinceSha) {
   return out.split('\n').filter(Boolean).slice(0, ENUMERATE_CAP);
 }
 
+// The units in `units` that are reachable from a remote named 'upstream' (a registered fork keeps the project it was forked from as 'upstream'): those commits are
+// the other project's own work, which we neither wrote nor can merge back, so they are not reviewed (friction 2347). Our own patch commits are not reachable from
+// upstream/* and are reviewed as before. A repo with no 'upstream' remote has no such refs, so the set is empty and nothing changes.
+function upstreamUnits(repoRoot, mainBranch, sinceSha, units) {
+  if (!units.length) return new Set();
+  const range = sinceSha ? `${sinceSha}..origin/${mainBranch}` : `origin/${mainBranch}`;
+  const ours = new Set(git(repoRoot, ['rev-list', '--first-parent', range, '--not', '--remotes=upstream']).trim().split('\n').filter(Boolean));
+  return new Set(units.filter((sha) => !ours.has(sha)));
+}
+
 function unitMetadata(repoRoot, sha) {
   // %b (body) is last and NOT destructured positionally like the others -- a commit body
   // is itself multi-line by nature (the pipeline's own "Task: <id>" trailer sits after a
@@ -544,8 +554,16 @@ function scanLane({ repoRoot, pipelineDir, defaultDomain, mainBranch, head, curs
     return task;
   };
 
+  const fromUpstream = upstreamUnits(repoRoot, mainBranch, cursor.lastReviewedSha, units);
   for (const sha of units) {
     const id = `change-review-${sha.slice(0, 7)}`;
+    if (fromUpstream.has(sha) && !taskIdExistsInQueue(id)) {
+      const flushed = flushBatch();
+      if (flushed) return flushed;
+      recordSkip(pipelineDir, unitMetadata(repoRoot, sha), 'upstream', null);
+      writeCursor(cursorPath, sha);
+      continue;
+    }
     if (taskIdExistsInQueue(id)) {
       const flushed = flushBatch();
       if (flushed) return flushed;
