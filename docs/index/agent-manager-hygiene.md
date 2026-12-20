@@ -1,11 +1,16 @@
 # agent-manager-hygiene: repo map
 
 <!-- wiki-index:start -->
+## Written about this repo
+
+- [[doc/agents/codebase-map]]
+
 ## Areas
 
 - [[doc/index/agent-manager-hygiene-root|./]] -- 5 files
 - [[doc/index/agent-manager-hygiene-docs|Docs/]] -- 4 files
 - [[doc/index/agent-manager-hygiene-docs-2|docs/]] -- 3 files
+- [[doc/index/agent-manager-hygiene-docs-agents|docs/agents/]] -- 1 file
 - [[doc/index/agent-manager-hygiene-fixtures-dependency-hygiene-scan-t3-minified|fixtures/dependency-hygiene-scan/t3-minified/]] -- 1 file
 - [[doc/index/agent-manager-hygiene-fixtures-dependency-hygiene-scan-t3-minified-src|fixtures/dependency-hygiene-scan/t3-minified/src/]] -- 1 file
 - [[doc/index/agent-manager-hygiene-fixtures-dependency-hygiene-scan-t4-vendored|fixtures/dependency-hygiene-scan/t4-vendored/]] -- 1 file
