@@ -1,0 +1,13 @@
+# agent-manager-hygiene: root folder
+
+<!-- wiki-index:start -->
+Back to the [[doc/index/agent-manager-hygiene|repo map]].
+
+## files
+
+- `.gitignore` -- Excludes node_modules, package-lock.json, and all log files from version control.
+- `README.md` -- A README documenting a hygiene plugin that reviews code quality for an agent-manager pipeline.
+- `package.json` -- A package.json defining a private MIT-licensed Node project with agent-manager dependency, test script, and Node 22.5.0 engine requirement.
+- `plugins.json` -- A JSON array of six plugin objects, each with a name and registerPath property.
+- `register.js` -- It registers hygiene task sources and requires decompose modules for agent-manager.
+<!-- wiki-index:end -->
