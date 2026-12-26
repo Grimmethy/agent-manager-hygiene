@@ -116,3 +116,7 @@ npm test
 Extracted from `agent-manager` on 2026-08-27. `src/maintenance/*` in that repo had been
 built as a proto-plugin since 2026-08-23 ("intent to further separate it into a fully
 separate npm later"); this repo is that separation.
+
+## License
+
+MIT, see `LICENSE`.
