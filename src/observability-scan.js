@@ -46,39 +46,63 @@ const BEST_EFFORT_NAME_RE = /\b[A-Za-z0-9_$]*(?:safe|try_|maybe|best_?effort|pro
 // stripped: stripComments(body).trim(). text: whole file. headerIndex: m.index of the
 // catch/except header. closeIndex: index of the closing `}` (JS) / last char of the block
 // (Python). Returns 'high' | 'low'. Pure string work, no AST.
-function classifyCatchConfidence({ stripped, text, headerIndex, closeIndex, isPython }) {
-  if (!CONFIDENCE_TIER_ON) return 'high';
+// Each rule takes the same argument object as classifyCatchConfidence and returns 'high' or
+// 'low' to decide the tier, or null to fall through to the next rule. Order in
+// CONFIDENCE_RULES is significant: the first non-null verdict wins.
 
-  // Genuinely silent -> HIGH.
+// Genuinely silent -> HIGH.
+function ruleGenuinelySilent({ stripped, isPython }) {
   if (stripped.length === 0) return 'high';
   if (isPython && PY_EMPTY_EXCEPT_RE.test(stripped)) return 'high';
+  return null;
+}
 
-  // Deliberate control flow in the body -> LOW.
+// Deliberate control flow in the body -> LOW.
+function ruleDeliberateControlFlow({ stripped }) {
   if (RETURN_RE.test(stripped)) return 'low';
   if (LOOP_CTRL_RE.test(stripped)) return 'low';
+  return null;
+}
 
-  // Terminal clause of a try/…/finally whose finally is non-empty -> LOW (JS best-effort;
-  // a Python miss just stays HIGH).
-  if (!isPython && typeof closeIndex === 'number') {
-    const after = text.slice(closeIndex + 1, closeIndex + 400);
-    const fin = after.match(/^\s*finally\s*\{/);
-    if (fin) {
-      const finBody = extractBraceBody(text, closeIndex + 1 + fin[0].length - 1);
-      if (finBody !== null && stripComments(finBody).trim().length > 0) return 'low';
-    }
-  }
+// Terminal clause of a try/…/finally whose finally is non-empty -> LOW (JS best-effort;
+// a Python miss just stays HIGH).
+function ruleJsFinallyNonEmpty({ text, closeIndex, isPython }) {
+  if (isPython || typeof closeIndex !== 'number') return null;
+  const after = text.slice(closeIndex + 1, closeIndex + 400);
+  const fin = after.match(/^\s*finally\s*\{/);
+  if (!fin) return null;
+  const finBody = extractBraceBody(text, closeIndex + 1 + fin[0].length - 1);
+  if (finBody !== null && stripComments(finBody).trim().length > 0) return 'low';
+  return null;
+}
 
-  // Best-effort signal in the 12 lines above the header (a comment, or a `safe*`/`try_*`
-  // enclosing name). Loose on purpose -- a wrong LOW only reroutes to the digest, never
-  // drops the finding.
+// Best-effort signal in the 12 lines above the header (a comment, or a `safe*`/`try_*`
+// enclosing name). Loose on purpose -- a wrong LOW only reroutes to the digest, never
+// drops the finding.
+function ruleBestEffortSignal({ text, headerIndex }) {
   const upTo = text.slice(0, headerIndex);
   const preWindow = upTo.split('\n').slice(-13).join('\n');
   if (BEST_EFFORT_COMMENT_RE.test(preWindow) || BEST_EFFORT_NAME_RE.test(preWindow)) return 'low';
+  return null;
+}
 
-  // Body has content but no control flow at all (bare assignment / lone call) -> genuinely
-  // silent, HIGH.
-  if (!CTRL_FLOW_RE.test(stripped)) return 'high';
+const CONFIDENCE_RULES = [
+  ruleGenuinelySilent,
+  ruleDeliberateControlFlow,
+  ruleJsFinallyNonEmpty,
+  ruleBestEffortSignal,
+];
 
+// stripped / text / headerIndex / closeIndex / isPython: see the comment above. Returns 'high' | 'low'.
+function classifyCatchConfidence({ stripped, text, headerIndex, closeIndex, isPython }) {
+  if (!CONFIDENCE_TIER_ON) return 'high';
+  const args = { stripped, text, headerIndex, closeIndex, isPython };
+  for (const rule of CONFIDENCE_RULES) {
+    const verdict = rule(args);
+    if (verdict !== null) return verdict;
+  }
+  // No rule fired: no deliberate control flow and no best-effort signal, so this is a bare
+  // assignment or lone call that falls through -> genuinely silent, HIGH.
   return 'high';
 }
 const LOOP_CONTEXT_WINDOW_LINES = 40;
