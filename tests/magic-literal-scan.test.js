@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { register, scan, scanProject, fix, review } = require('../src/magic-literal-scan.js');
+const { register, scan, scanProject, scanProjectAsync, fix, review } = require('../src/magic-literal-scan.js');
 
 // ---------------------------------------------------------------------------
 // register() -- interface contract
@@ -489,4 +489,88 @@ test('scan() detects magic literals in a realistic Python file', () => {
   assert.equal(findings.length, 2);
   const values = findings.map((f) => f.value).sort();
   assert.deepEqual(values, ['0.05', '0.1']);
+});
+
+// ---------------------------------------------------------------------------
+// scanProjectAsync() -- non-blocking variant of scanProject()
+// ---------------------------------------------------------------------------
+
+const REPEATED_LITERAL_BODY = ['const a = 42;', 'const b = 42;', 'const c = 42;'].join('\n');
+
+function makeAsyncFixture(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magic-async-'));
+  for (const [rel, body] of Object.entries(files)) {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, body);
+  }
+  return dir;
+}
+
+test('scanProjectAsync() returns the same findings, in the same order, as scanProject()', async () => {
+  const dir = makeAsyncFixture({
+    'a.js': REPEATED_LITERAL_BODY,
+    'b.js': ['const s1 = "hello world";', 'const s2 = "hello world";', 'const s3 = "hello world";'].join('\n'),
+    'c.test.js': REPEATED_LITERAL_BODY,
+    'min.js': 'const q = 1;'.repeat(2000),
+    'node_modules/pkg/index.js': REPEATED_LITERAL_BODY,
+    'sub/d.py': 'x = 7\ny = 7\nz = 7\n',
+    'sub/e.ts': REPEATED_LITERAL_BODY,
+    'sub/f.txt': REPEATED_LITERAL_BODY,
+  });
+  const stripScannedAt = (list) => list.map(({ scannedAt, ...rest }) => rest);
+  const syncFindings = scanProject(dir, 'parity');
+  const asyncFindings = await scanProjectAsync(dir, 'parity');
+  assert.ok(syncFindings.length > 0);
+  assert.deepEqual(stripScannedAt(asyncFindings), stripScannedAt(syncFindings));
+});
+
+test('scanProjectAsync() never has more than options.concurrency reads in flight', async () => {
+  const files = {};
+  for (let i = 0; i < 20; i++) files[`f${i}.js`] = REPEATED_LITERAL_BODY;
+  const dir = makeAsyncFixture(files);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const readFile = async (file, enc) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inFlight--;
+    return fs.promises.readFile(file, enc);
+  };
+  const findings = await scanProjectAsync(dir, 'bound', { concurrency: 3, readFile });
+  assert.equal(findings.length, 20);
+  assert.ok(maxInFlight <= 3, `expected at most 3 concurrent reads, saw ${maxInFlight}`);
+  assert.ok(maxInFlight > 1, `expected parallel reads, saw ${maxInFlight}`);
+});
+
+test('scanProjectAsync() skips a file whose read fails and still returns the other findings', async () => {
+  const dir = makeAsyncFixture({
+    'good1.js': REPEATED_LITERAL_BODY,
+    'bad.js': REPEATED_LITERAL_BODY,
+    'good2.js': REPEATED_LITERAL_BODY,
+  });
+  const readFile = async (file, enc) => {
+    if (path.basename(file) === 'bad.js') throw new Error('EACCES: simulated');
+    return fs.promises.readFile(file, enc);
+  };
+  const findings = await scanProjectAsync(dir, 'isolation', { readFile });
+  const files = findings.map((f) => f.file).sort();
+  assert.deepEqual(files, ['good1.js', 'good2.js']);
+});
+
+test('scanProjectAsync() rejects invalid concurrency with RangeError before reading any file', async () => {
+  const dir = makeAsyncFixture({ 'a.js': REPEATED_LITERAL_BODY });
+  for (const concurrency of [0, -1, 1.5]) {
+    let readCalls = 0;
+    const readFile = async (file, enc) => {
+      readCalls++;
+      return fs.promises.readFile(file, enc);
+    };
+    await assert.rejects(
+      () => scanProjectAsync(dir, 'validation', { concurrency, readFile }),
+      RangeError
+    );
+    assert.equal(readCalls, 0);
+  }
 });
