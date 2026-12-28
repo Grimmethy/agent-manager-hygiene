@@ -86,6 +86,11 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 - `src/hygiene-family.js` -- It defines hygiene family configurations and a function to create family objects with optional candidate document support.
 - `src/hygiene-family.test.js` -- It tests hygiene family registration, inventory collection, and core-driven registration flags.
 
+## log
+
+- `src/log-swallowed.js` -- A function that writes a single prefixed line to stderr containing context, file path, and error message.
+- `src/log-swallowed.test.js` -- Tests verifying that the logging function writes exactly one prefixed line, omits file bodies, and handles errors.
+
 ## low
 
 - `src/low-confidence-digest.js` -- It exports constants and functions for selecting low-confidence findings and parsing digest verdicts.
