@@ -43,13 +43,13 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 
 ## dependency
 
-- `src/dependency-hygiene-scan.js` -- A dependency hygiene scanner that detects unused, missing, and duplicate dependencies across JavaScript and Python manifests.
-- `src/dependency-hygiene-scan.test.js` -- The file contains JavaScript test cases for a dependency hygiene scanner, including fixture helpers and assertions for unused, missing, and skipped findings.
+- `src/dependency-hygiene-scan.js` -- A JavaScript module that scans dependency manifests and source files to detect unused, missing, and duplicate dependencies.
+- `src/dependency-hygiene-scan.test.js` -- The file contains JavaScript test cases for a dependency hygiene scanner using Node's test runner.
 
 ## deterministic
 
-- `src/deterministic-recheck.js` -- It registers observability and performance review scanner functions into a deterministic recheck registry.
-- `src/deterministic-recheck.test.js` -- Tests for deterministic staleness recheck registry wiring and staleness-fastpath behavior.
+- `src/deterministic-recheck.js` -- It registers deterministic staleness-recheck rules for observability and performance reviews in agent-manager's registry.
+- `src/deterministic-recheck.test.js` -- It contains JavaScript tests for deterministic staleness recheck functionality including observability and performance review rules.
 
 ## file
 
@@ -65,13 +65,14 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 - `src/flag-inventory.js` -- Exports a function that categorizes flag-based review findings into statuses like waiting, queued, blocked, done, digest, suppressed, and stale.
 - `src/flag-inventory.test.js` -- The file contains Node.js tests for a buildFlagInventory function with assertions on counts, ordering, and edge cases.
 - `src/flag-store.js` -- Exports a reconcileFlags function that reconciles flag arrays with fresh findings, preserving original objects and handling suppressed findings.
-- `src/flag-store.test.js` -- A Node.js test file defining unit tests for a flag reconciliation function with various scenarios.
+- `src/flag-store.test.js` -- It contains Node.js tests for a reconcileFlags function that prunes stale flags, appends new ones, and handles suppression.
 
 ## function
 
 - `src/function-length-grounding-check.js` -- The file defines a function length grounding check with deterministic and semantic verification.
 - `src/function-length-grounding-check.test.js` -- A Node.js test file verifying a grounding check module's deterministic and model-assisted verdict parsing.
-- `src/function-length-review.js` -- A JavaScript module implementing a two-stage function-length review pipeline with snippet extraction and prompt assembly.
+- `src/function-length-review.js` -- A JavaScript module implementing a function length review task source with scanning, suppression, and prompt assembly logic.
+- `src/function-length-review.parse-errors.test.js` -- Two tests verifying that invalid JSON files are logged with their paths and error messages without throwing.
 - `src/function-length-review.test.js` -- The file contains JavaScript tests for a function length review plugin, including helper functions and test cases for task generation and snippet handling.
 - `src/function-length-scan.js` -- A JavaScript module that scans source files for functions exceeding a configurable line length threshold.
 - `src/function-length-scan.test.js` -- Tests for function length scanning utilities including JS and Python function detection and project scanning.
@@ -86,6 +87,11 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 - `src/hygiene-family.js` -- It defines hygiene family configurations and a function to create family objects with optional candidate document support.
 - `src/hygiene-family.test.js` -- It tests hygiene family registration, inventory collection, and core-driven registration flags.
 
+## log
+
+- `src/log-swallowed.js` -- A function that writes a single prefixed line to stderr containing context, file path, and error message.
+- `src/log-swallowed.test.js` -- Tests verifying that the logging function writes exactly one prefixed line, omits file bodies, and handles errors.
+
 ## low
 
 - `src/low-confidence-digest.js` -- It exports constants and functions for selecting low-confidence findings and parsing digest verdicts.
@@ -95,7 +101,8 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 
 - `src/observability-review.js` -- It contains JavaScript code for an observability review plugin with configuration constants, file caching, and code window functions.
 - `src/observability-review.test.js` -- It contains unit tests for nextObservabilityReviewTask with setup helpers and four test cases.
-- `src/observability-scan.js` -- A JavaScript script detecting silent catch blocks and observability hygiene issues using regex heuristics.
+- `src/observability-scan-confidence.test.js` -- It defines test cases for classifyCatchConfidence and verifies a kill switch environment variable forces high confidence.
+- `src/observability-scan.js` -- A JavaScript script that detects observability hygiene issues using heuristics and classifies silent catch blocks by confidence.
 - `src/observability-scan.test.js` -- It contains JavaScript unit tests for an observability scan module.
 
 ## performance
@@ -161,7 +168,7 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 - `src/cyclomatic-complexity-review.js` -- A Node.js module exporting a function that returns true if any path segment is exactly 'vendor'.
 - `src/dedupe-call-sites.test.js` -- It tests that every call to applyArchDiscoveryCandidates in specified files passes dedupe: true.
 - `src/env-scan.js` -- It is a Node.js script that scans source files for environment variable reads and compares them against .env.example and README documentation.
-- `src/magic-literal-scan.js` -- A JavaScript module that scans files for overused numeric and string literals, excluding common values and specific patterns.
+- `src/magic-literal-scan.js` -- A JavaScript module implementing a magic literal scanner that detects overused numeric and string literals in source files.
 - `src/plugins-scan.js` -- It scans plugins.json for dead entries by checking if register paths exist on disk and if register files contain registerTaskSource calls.
 - `src/python-stdlib-names.js` -- It exports a frozen array of Python standard library module names.
 - `src/register.test.js` -- The file contains Node.js tests verifying register.js registration behavior, symlink checks, and source configuration assertions.
