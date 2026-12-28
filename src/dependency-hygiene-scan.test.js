@@ -28,7 +28,7 @@ function tmpRepo() {
 
 // ---- Test A: a used dependency produces no 'unused' finding -----------------
 
-test('a declared and used dependency does not produce an unused finding', () => {
+test('a declared and used dependency does not produce an unused finding', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({
@@ -37,7 +37,7 @@ test('a declared and used dependency does not produce an unused finding', () => 
     }));
     repo.w('node_modules/lodash/index.js', '// fake lodash');
     repo.w('src/app.js', "const _ = require('lodash');\nconsole.log(_.size({}));\n");
-    const findings = scanProject(repo.dir, 'used-dep');
+    const findings = await scanProject(repo.dir, 'used-dep');
     const unusedLodash = findings.filter(
       (f) => f.packageName === 'lodash' && f.findingKind === 'unused',
     );
@@ -47,7 +47,7 @@ test('a declared and used dependency does not produce an unused finding', () => 
   }
 });
 
-test('a truly unused declared dependency does produce an unused finding', () => {
+test('a truly unused declared dependency does produce an unused finding', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({
@@ -57,7 +57,7 @@ test('a truly unused declared dependency does produce an unused finding', () => 
     repo.w('node_modules/lodash/index.js', '// fake lodash');
     repo.w('node_modules/left-pad/index.js', '// fake left-pad');
     repo.w('src/app.js', "const _ = require('lodash');\nconsole.log(_.size({}));\n");
-    const findings = scanProject(repo.dir, 'unused-dep');
+    const findings = await scanProject(repo.dir, 'unused-dep');
     const unusedLeftPad = findings.filter(
       (f) => f.packageName === 'left-pad' && f.findingKind === 'unused',
     );
@@ -70,13 +70,13 @@ test('a truly unused declared dependency does produce an unused finding', () => 
 
 // ---- Test B: two files importing the same undeclared package -> two findings
 
-test('two files importing the same undeclared package produce two separate missing findings', () => {
+test('two files importing the same undeclared package produce two separate missing findings', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({ name: 'ghost-pkg-project' }));
     repo.w('src/a.js', "const ghost = require('ghost-pkg');\nconsole.log(ghost);\n");
     repo.w('src/b.js', "import ghost from 'ghost-pkg';\nconsole.log(ghost);\n");
-    const findings = scanProject(repo.dir, 'ghost-pkg');
+    const findings = await scanProject(repo.dir, 'ghost-pkg');
     const missing = findings.filter((f) => f.findingKind === 'missing');
     assert.equal(missing.length, 2, 'exactly two missing findings, one per file');
     const files = missing.map((f) => f.filePath).sort();
@@ -90,7 +90,7 @@ test('two files importing the same undeclared package produce two separate missi
 
 // ---- Test C: minified / vendored / node_modules files -> skip history events
 
-test('minified, vendored, and node_modules files are skipped and produce no findings for those paths', () => {
+test('minified, vendored, and node_modules files are skipped and produce no findings for those paths', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({ name: 'skip-test-project' }));
@@ -103,7 +103,7 @@ test('minified, vendored, and node_modules files are skipped and produce no find
     // A normal file that survives the skips.
     repo.w('src/real.js', "console.log('hi');\n");
 
-    const findings = scanProject(repo.dir, 'skip-test');
+    const findings = await scanProject(repo.dir, 'skip-test');
 
     // None of the skipped files should produce findings.
     const minifiedFinding = findings.find((f) => f.filePath === 'src/app.min.js');
@@ -155,7 +155,7 @@ test('minified, vendored, and node_modules files are skipped and produce no find
       mockRepo.w('vendor/lib.js', "var lib = require('some-vendored-dep');\n");
       mockRepo.w('node_modules/pkg/index.js', "module.exports = require('another-dep');\n");
       mockRepo.w('src/real.js', "console.log('hi');\n");
-      mockedScanProject(mockRepo.dir, 'skip-test-mock');
+      await mockedScanProject(mockRepo.dir, 'skip-test-mock');
     } finally {
       mockRepo.cleanup();
       // Restore the original cache entries.
@@ -185,9 +185,33 @@ test('minified, vendored, and node_modules files are skipped and produce no find
   }
 });
 
+// ---- Test P: scanProject returns a Promise resolving to the finding shape ----
+
+test('scanProject returns a Promise that resolves to findings with the expected shape', async () => {
+  const repo = tmpRepo();
+  try {
+    repo.w('package.json', JSON.stringify({ name: 'promise-shape', dependencies: { lodash: '^4.17.21' } }));
+    repo.w('src/app.js', "console.log('no deps here');\n");
+    const result = scanProject(repo.dir, 'promise-shape');
+    assert.equal(typeof result.then, 'function', 'scanProject must return a Promise');
+    const findings = await result;
+    assert.ok(Array.isArray(findings), 'resolved value must be an array of findings');
+    const unused = findings.find((f) => f.packageName === 'lodash' && f.findingKind === 'unused');
+    assert.ok(unused, 'lodash should be flagged as unused');
+    assert.deepEqual(
+      Object.keys(unused).sort(),
+      ['detail', 'filePath', 'findingKind', 'packageName', 'projectSlug', 'scannedAt', 'sourceId'],
+    );
+    assert.equal(unused.projectSlug, 'promise-shape');
+    assert.equal(unused.sourceId, 'dependency_hygiene_review');
+  } finally {
+    repo.cleanup();
+  }
+});
+
 // ---- Test D: manifest alongside vendor/ still walks declared packages -------
 
-test('a package.json alongside a vendor/ subdir still walks the manifest and finds declared packages present', () => {
+test('a package.json alongside a vendor/ subdir still walks the manifest and finds declared packages present', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({
@@ -201,7 +225,7 @@ test('a package.json alongside a vendor/ subdir still walks the manifest and fin
     // A real source file that does NOT require express.
     repo.w('src/app.js', "console.log('no deps here');\n");
 
-    const findings = scanProject(repo.dir, 'vendor-project');
+    const findings = await scanProject(repo.dir, 'vendor-project');
     // The manifest must be walked (no crash, findings returned).
     assert.ok(Array.isArray(findings), 'scanProject must return an array of findings');
     // The vendored package should NOT be flagged as "missing" (it's declared).
@@ -229,7 +253,7 @@ test('a package.json alongside a vendor/ subdir still walks the manifest and fin
 // Assert a missing finding for left-pad keyed on src/app.js still appears
 // (proving the node_modules rule is file-scoped and did not zero-out the scan).
 
-test('T1: a missing finding for left-pad keyed on src/app.js appears even when left-pad is only in node_modules', () => {
+test('T1: a missing finding for left-pad keyed on src/app.js appears even when left-pad is only in node_modules', async () => {
   const repo = tmpRepo();
   try {
     // Root package.json does NOT declare left-pad.
@@ -245,7 +269,7 @@ test('T1: a missing finding for left-pad keyed on src/app.js appears even when l
     // First-party source file imports left-pad.
     repo.w('src/app.js', 'import { x } from "left-pad";\nconsole.log(x);\n');
 
-    const findings = scanProject(repo.dir, 't1-node-modules-scoped');
+    const findings = await scanProject(repo.dir, 't1-node-modules-scoped');
 
     // The protected assertion: a "missing" finding for left-pad on src/app.js MUST appear.
     // This proves the node_modules skip is file-scoped (it skips scanning node_modules/
@@ -274,7 +298,7 @@ test('T1: a missing finding for left-pad keyed on src/app.js appears even when l
 // One package declared in both dependencies and devDependencies but never used.
 // Assert both 'unused' and 'duplicate' findings appear (not collapsed).
 
-test('T2: a package declared in both dependencies and devDependencies but never used produces both unused and duplicate findings', () => {
+test('T2: a package declared in both dependencies and devDependencies but never used produces both unused and duplicate findings', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({
@@ -284,7 +308,7 @@ test('T2: a package declared in both dependencies and devDependencies but never 
     }));
     repo.w('src/app.js', "console.log('no deps here');\n");
 
-    const findings = scanProject(repo.dir, 't2-unused-duplicate');
+    const findings = await scanProject(repo.dir, 't2-unused-duplicate');
 
     const unusedFoo = findings.filter(
       (f) => f.packageName === 'foo' && f.findingKind === 'unused' && f.filePath === 'package.json',
@@ -311,7 +335,7 @@ test('T2: a package declared in both dependencies and devDependencies but never 
 // ---- T3: minified skip writes a skipped-minified event -------------------
 // A fixture with a minified file; assert a 'skipped-minified' history event is written.
 
-test('T3: a minified file produces a skipped-minified history event', () => {
+test('T3: a minified file produces a skipped-minified history event', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({ name: 't3-minified-project' }));
@@ -344,7 +368,7 @@ test('T3: a minified file produces a skipped-minified history event', () => {
     const { scanProject: mockedScanProject } = require('./dependency-hygiene-scan.js');
 
     try {
-      mockedScanProject(repo.dir, 't3-minified');
+      await mockedScanProject(repo.dir, 't3-minified');
     } finally {
       delete require.cache[flagStoreCacheKey];
       delete require.cache[dependencyHygieneCacheKey];
@@ -374,7 +398,7 @@ test('T3: a minified file produces a skipped-minified history event', () => {
 // Note: listSourceFiles (scan-utils.js) filters out vendor/ directories, so we must
 // mock it to include a vendored file to trigger the scanner's vendored skip predicate.
 
-test('T4: a vendored file produces a skipped-vendored history event', () => {
+test('T4: a vendored file produces a skipped-vendored history event', async () => {
   const repo = tmpRepo();
   try {
     repo.w('package.json', JSON.stringify({ name: 't4-vendored-project' }));
@@ -430,7 +454,7 @@ test('T4: a vendored file produces a skipped-vendored history event', () => {
     const { scanProject: mockedScanProject } = require('./dependency-hygiene-scan.js');
 
     try {
-      mockedScanProject(repo.dir, 't4-vendored');
+      await mockedScanProject(repo.dir, 't4-vendored');
     } finally {
       delete require.cache[scanUtilsCacheKey];
       delete require.cache[flagStoreCacheKey];
@@ -462,7 +486,7 @@ test('T4: a vendored file produces a skipped-vendored history event', () => {
 // generates two findings (unused + duplicate) with different findingKinds.
 // Assert both appear (no dedup, because the 4-tuples differ).
 
-test('T5: identical tuples collapse with dedup-suppressed event, near-identical tuples do not', () => {
+test('T5: identical tuples collapse with dedup-suppressed event, near-identical tuples do not', async () => {
   const repo = tmpRepo();
   try {
     // Mock reconcileFlags to capture history events.
@@ -497,7 +521,7 @@ test('T5: identical tuples collapse with dedup-suppressed event, near-identical 
     }));
     repo.w('src/app.js', "console.log('no deps here');\n");
 
-    const findings = mockedScanProject(repo.dir, 't5-near-identical');
+    const findings = await mockedScanProject(repo.dir, 't5-near-identical');
 
     // Verify both findings are present (not collapsed).
     const unusedFindings = findings.filter((f) => f.packageName === 'foo' && f.findingKind === 'unused');
@@ -523,7 +547,7 @@ test('T5: identical tuples collapse with dedup-suppressed event, near-identical 
 // A fixture with no manifest files; assert the scan runs without crash and
 // does not attempt to read lockfiles (package-lock.json, yarn.lock, etc.).
 
-test('T6: a project with no manifest files runs without crash and does not read lockfiles', () => {
+test('T6: a project with no manifest files runs without crash and does not read lockfiles', async () => {
   const repo = tmpRepo();
   try {
     // No package.json, requirements.txt, or pyproject.toml.
@@ -547,7 +571,7 @@ test('T6: a project with no manifest files runs without crash and does not read 
 
     try {
       // The scan should complete without crash, even with no manifests.
-      const findings = scanProject(repo.dir, 't6-no-manifest');
+      const findings = await scanProject(repo.dir, 't6-no-manifest');
       assert.ok(Array.isArray(findings), 'scanProject must return an array of findings');
 
       // Verify no lockfiles were read.

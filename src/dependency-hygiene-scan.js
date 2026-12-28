@@ -221,7 +221,7 @@ function extractPackageUsages(text, relPath) {
 // scanProject mirrors function-length-scan.js's entry point: (clonePath, projectSlug),
 // returns findings ready for the flags store. Findings carry the shared-contract fields
 // exactly: sourceId, filePath, packageName, findingKind, detail.
-function scanProject(clonePath, projectSlug) {
+async function scanProject(clonePath, projectSlug) {
   const scannedAt = new Date().toISOString();
   const history = [];
 
