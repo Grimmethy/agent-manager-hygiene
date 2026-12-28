@@ -15,7 +15,9 @@ const path = require('path');
 const { clearDeterministicRecheckRegistry, getRecheckSources } =
   require('agent-manager/src/deterministic-recheck-registry.js');
 clearDeterministicRecheckRegistry();
-require('./deterministic-recheck.js').register();
+const recheckModule = require('./deterministic-recheck.js');
+recheckModule.register();
+const { missingReservedAttribute } = recheckModule;
 
 const { deterministicRecheck } = require('agent-manager/src/staleness-fastpath.js');
 
@@ -120,4 +122,34 @@ test('missing-reserved-attribute: investigate when a reserved attribute is still
   const verdict = deterministicRecheck(mraTask(), dir);
   assert.equal(verdict.recommendation, 'investigate');
   assert.ok(verdict.hits.length > 0);
+});
+
+test('Test file filter logs unreadable path and keeps findings', (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('root ignores file modes, so chmod 000 cannot make a file unreadable');
+    return;
+  }
+  const dir = makeFixtureRepo();
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', dependencies: { '@opentelemetry/api': '^1.0.0' } }));
+  fs.writeFileSync(path.join(dir, 'tracing.js'), "resource.setAttribute('service.name', 'x');\n");
+  const baseline = missingReservedAttribute(dir);
+
+  const unreadable = path.join(dir, 'unreadable.js');
+  fs.writeFileSync(unreadable, "span.setAttribute('error.type', e.name);\n");
+  fs.chmodSync(unreadable, 0o000);
+  try {
+    const chunks = [];
+    const realWrite = process.stderr.write;
+    process.stderr.write = (chunk, ...rest) => { chunks.push(String(chunk)); return true; };
+    let withUnreadable;
+    try {
+      withUnreadable = missingReservedAttribute(dir);
+    } finally {
+      process.stderr.write = realWrite;
+    }
+    assert.deepEqual(withUnreadable, baseline);
+    assert.ok(chunks.join('').includes(unreadable), 'stderr should name the unreadable file path');
+  } finally {
+    fs.chmodSync(unreadable, 0o644);
+  }
 });

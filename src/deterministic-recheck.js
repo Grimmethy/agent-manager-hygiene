@@ -50,7 +50,10 @@ function missingReservedAttribute(repoRoot) {
   if (!obsScan.hasOtelDependency(repoRoot)) return [];
   const files = listSourceFiles(repoRoot, REPO_WIDE_SCAN_EXTENSIONS).filter((file) => {
     let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return false; }
+    try { text = fs.readFileSync(file, 'utf8'); } catch (err) {
+      process.stderr.write(`deterministic-recheck: skipped unreadable file: ${file} (${err.code})\n`);
+      return false;
+    }
     return !isLikelyMinified(text);
   });
   return obsScan.findMissingReservedAttributes(repoRoot, files);
