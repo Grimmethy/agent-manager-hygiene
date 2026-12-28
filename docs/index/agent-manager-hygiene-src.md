@@ -43,8 +43,8 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 
 ## dependency
 
-- `src/dependency-hygiene-scan.js` -- A dependency hygiene scanner that detects unused, missing, and duplicate dependencies across JavaScript and Python manifests.
-- `src/dependency-hygiene-scan.test.js` -- The file contains JavaScript test cases for a dependency hygiene scanner, including fixture helpers and assertions for unused, missing, and skipped findings.
+- `src/dependency-hygiene-scan.js` -- A JavaScript module that scans dependency manifests and source files to detect unused, missing, and duplicate dependencies.
+- `src/dependency-hygiene-scan.test.js` -- The file contains JavaScript test cases for a dependency hygiene scanner using Node's test runner.
 
 ## deterministic
 
@@ -85,6 +85,11 @@ Back to the [[doc/index/agent-manager-hygiene|repo map]].
 
 - `src/hygiene-family.js` -- It defines hygiene family configurations and a function to create family objects with optional candidate document support.
 - `src/hygiene-family.test.js` -- It tests hygiene family registration, inventory collection, and core-driven registration flags.
+
+## log
+
+- `src/log-swallowed.js` -- A function that writes a single prefixed line to stderr containing context, file path, and error message.
+- `src/log-swallowed.test.js` -- Tests verifying that the logging function writes exactly one prefixed line, omits file bodies, and handles errors.
 
 ## low
 
