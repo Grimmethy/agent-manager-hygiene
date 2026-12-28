@@ -34,7 +34,7 @@ require('./src/change-review.js').register(deps);
 
 // ADR-0022 Stage B: register how observability_review / performance_review scanner rules
 // are re-run against a file's current content, for agent-manager's staleness-fastpath.js
-// deterministic recheck. Takes no deps -- imports the detectors from agent-manager core.
+// deterministic recheck. Takes no deps -- imports the detectors from this plugin's src/.
 require('./src/deterministic-recheck.js').register();
 
 // File-decompose family (S4a of the hub-tasks extraction, 2026-09-24, moved here from
