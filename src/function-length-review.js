@@ -222,11 +222,16 @@ function nextFunctionLengthReviewTask({ repoRoot, pipelineDir, defaultDomain, ta
   try {
     coverage = JSON.parse(readIfExists(coveragePath) || '{}');
   } catch (err) {
-    console.error(`Failed to parse coverage JSON from ${coveragePath}: ${err.message}`);
-    throw err;
+    console.error(`function-length-review: ignoring unparseable coverage file ${coveragePath}: ${err && err.message}`);
+    coverage = {};
   }
   let flags;
-  try { flags = JSON.parse(readIfExists(flagsPath) || '[]'); } catch (err) { console.error('failed to parse', flagsPath, 'as JSON; defaulting to []', err); flags = []; }
+  try {
+    flags = JSON.parse(readIfExists(flagsPath) || '[]');
+  } catch (err) {
+    console.error(`function-length-review: ignoring unparseable flags file ${flagsPath}: ${err && err.message}`);
+    flags = [];
+  }
 
   const now = Date.now();
   const lastScannedAt = coverage.lastScannedAt ? Date.parse(coverage.lastScannedAt) : NaN;
