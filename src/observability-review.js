@@ -4,8 +4,7 @@
 // src/maintenance/ 2026-08-23, then extracted into this out-of-tree agent-manager-hygiene
 // plugin 2026-08-27 (the "fully separate npm later" that move was staging for). Wired via
 // register(deps) from ../register.js with the injected-deps bag; the pure detector
-// (observability-scan.js) stays in agent-manager core (staleness-fastpath.js re-runs its
-// rules), imported here as ./observability-scan.js.
+// (observability-scan.js) lives in this plugin's src/, imported here as ./observability-scan.js.
 //
 // REDIRECTED 2026-08-20 (Grimmethy: "What tangible benefits are we getting from the huge
 // number of observability review tasks?" -> real numbers showed 2,025 real Ollama calls /

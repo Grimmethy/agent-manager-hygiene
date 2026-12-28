@@ -3,8 +3,8 @@
 // performance_review / performance_fix -- first moved into agent-manager's src/maintenance/
 // 2026-08-23, then extracted into this out-of-tree agent-manager-hygiene plugin 2026-08-27.
 // Exact structural mirror of observability-review.js (see its header) -- same lastScannedAt/
-// rescan-interval/dedupe/prune shape, swapped to performance-scan.js's scanner (which stays
-// in agent-manager core) and its own coverage/flags files.
+// rescan-interval/dedupe/prune shape, swapped to performance-scan.js's scanner (which lives in this plugin's src/)
+// and its own coverage/flags files.
 //
 // Brain Dump #94 (2026-08-18): "our pretty little cpu is getting overloaded... we need to
 // develop a performance review job for projects anyways". REDIRECTED 2026-08-20 (same
