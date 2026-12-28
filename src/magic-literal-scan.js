@@ -22,6 +22,9 @@ const SCAN_EXTENSIONS = ['.js', '.jsx', '.ts', '.tsx', '.py'];
 // Common literals that are rarely problematic (defaults, counters, thresholds)
 const EXCLUDED_LITERALS = new Set(['0', '1', '-1', '2', '100', '1000']);
 
+// Default number of files read at once by scanProjectAsync
+const DEFAULT_SCAN_CONCURRENCY = 8;
+
 // Patterns that indicate a literal is not a magic literal (exclusion rules)
 const ARRAY_INDEX_PATTERN = /\w+\[\d+\]/;
 const IMPORT_PATTERN = /import\s+.*\s+from\s+['"]/;
@@ -183,6 +186,66 @@ function scanProject(projectRoot, projectSlug) {
   return findings.map(f => ({ ...f, projectSlug, scannedAt }));
 }
 
+// Non-blocking variant of scanProject: directory walk and file reads use fs.promises,
+// and at most options.concurrency files are read at once (default DEFAULT_SCAN_CONCURRENCY).
+// Returns the same findings, in the same order, as scanProject.
+async function scanProjectAsync(projectRoot, projectSlug, options = {}) {
+  const concurrency = options.concurrency === undefined ? DEFAULT_SCAN_CONCURRENCY : options.concurrency;
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new RangeError(`concurrency must be an integer >= 1, got ${concurrency}`);
+  }
+  const readFile = options.readFile || fs.promises.readFile;
+  const allFiles = [];
+  const scannedAt = new Date().toISOString();
+
+  async function walkDir(dir) {
+    try {
+      const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          if (SKIP_DIRS.has(entry.name) || entry.name.startsWith('.') || /^_?archived?$/i.test(entry.name)) {
+            continue;
+          }
+          await walkDir(path.join(dir, entry.name));
+        } else if (entry.isFile() && SCAN_EXTENSIONS.some(ext => entry.name.endsWith(ext))) {
+          allFiles.push(path.join(dir, entry.name));
+        }
+      }
+    } catch (err) {
+      // Ignore read errors (permission denied, etc.)
+    }
+  }
+
+  await walkDir(projectRoot);
+
+  const results = new Array(allFiles.length);
+  let nextIndex = 0;
+  async function worker() {
+    while (nextIndex < allFiles.length) {
+      const index = nextIndex++;
+      const file = allFiles[index];
+      let content;
+      try {
+        content = await readFile(file, 'utf8');
+      } catch {
+        continue;
+      }
+      if (isLikelyMinified(content)) continue;
+      const relPath = path.relative(projectRoot, file).replace(/\\/g, '/');
+      results[index] = findMagicLiterals(content, relPath);
+    }
+  }
+
+  const workerCount = Math.min(concurrency, allFiles.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  const findings = [];
+  for (const fileFindings of results) {
+    if (fileFindings) findings.push(...fileFindings);
+  }
+  return findings.map(f => ({ ...f, projectSlug, scannedAt }));
+}
+
 // Generates fix suggestions for magic literal findings
 // Returns array of {file, line, replacement, description}
 function fix(findings) {
@@ -239,4 +302,4 @@ function register() {
   };
 }
 
-module.exports = { register, scan, fix, review, scanProject };
+module.exports = { register, scan, fix, review, scanProject, scanProjectAsync };
