@@ -34,6 +34,7 @@
 
 const path = require('path');
 const { buildExtraction } = require('agent-manager/src/script-extract.js');
+const { stripStringsAndComments } = require('./strip-strings-and-comments.js');
 
 // Names always in scope in a Node module without being declared.
 const JS_GLOBALS = new Set([
@@ -55,23 +56,6 @@ const JS_GLOBALS = new Set([
   'let', 'var', 'class', 'extends', 'super', 'yield', 'await', 'async', 'of', 'get', 'set',
   'static', 'default', 'from', 'as', 'export', 'import',
 ]);
-
-// Blank out string/comment noise BUT keep the code inside template-literal ${...}
-// interpolations -- those hold live identifier references (a moved function that only
-// calls its dependency from inside a `${dep(x)}` must still be seen to reference `dep`).
-function stripStringsAndComments(code) {
-  let out = code
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/(^|[^:/])\/\/[^\n]*/g, '$1 ');
-  out = out.replace(/`(?:\\.|\$\{(?:[^{}]|\{[^{}]*\})*\}|[^`\\])*`/g, (lit) => {
-    const inners = [];
-    lit.replace(/\$\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, expr) => { inners.push(expr); return ''; });
-    return ` ${inners.join(' ')} `;
-  });
-  return out
-    .replace(/'(?:\\.|[^'\\\n])*'/g, ' ')
-    .replace(/"(?:\\.|[^"\\\n])*"/g, ' ');
-}
 
 // Names declared at column 0 of `src` (function/class NAME, const/let/var NAME, and
 // destructured `const { a, b: c } = ...`). Column-0 only == genuinely module scope.
