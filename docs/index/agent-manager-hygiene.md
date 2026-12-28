@@ -7,7 +7,7 @@
 
 ## Areas
 
-- [[doc/index/agent-manager-hygiene-root|./]] -- 5 files
+- [[doc/index/agent-manager-hygiene-root|./]] -- 7 files
 - [[doc/index/agent-manager-hygiene-docs|Docs/]] -- 4 files
 - [[doc/index/agent-manager-hygiene-docs-2|docs/]] -- 3 files
 - [[doc/index/agent-manager-hygiene-docs-agents|docs/agents/]] -- 1 file
