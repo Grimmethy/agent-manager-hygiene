@@ -22,7 +22,7 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const PY_EXTRACT = path.join(__dirname, '..', 'scripts', 'decompose-python-module-extract.py');
 
@@ -105,10 +105,53 @@ function buildPythonModuleOnePassChanges(sourceText, sourceFile, moves) {
   }
   const changes = [...creates, { mode: 'edit', file: sourceFile, find: sourceText, replace: cur }];
 
+  const nameErr = firstUndefinedNameError(changes);
+  if (nameErr) return { ok: false, reason: nameErr };
+
   const compileErr = firstPyCompileError(changes);
   if (compileErr) return { ok: false, reason: `produced file does not pass \`python3 -m py_compile\` -- ${compileErr}` };
 
   return { ok: true, changes };
+}
+
+// Static undefined-name gate over every produced .py file and the reduced source. A
+// moved module that loads a name it neither defines nor imports imports cleanly and
+// still fails at call time, so py_compile cannot catch it. The checker runs under
+// `python3 -I` from the repo's scripts/ dir, on copies in a fresh temp dir. Exit 1 is
+// a finding; exit 2 or a spawn failure fails closed (never a silent pass).
+function firstUndefinedNameError(changes) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py-mod-names-'));
+  try {
+    const tmpToReal = new Map();
+    changes.forEach((ch, i) => {
+      const body = ch.mode === 'create' ? ch.content : ch.replace;
+      if (typeof body !== 'string' || !/\.py$/.test(ch.file)) return;
+      const fp = path.join(dir, `${i}_${path.basename(ch.file)}`);
+      fs.writeFileSync(fp, body);
+      tmpToReal.set(fp, ch.file);
+    });
+    if (!tmpToReal.size) return null;
+    const checker = path.join(__dirname, '..', 'scripts', 'check-python-undefined-names.py');
+    const r = spawnSync('python3', ['-I', checker, ...tmpToReal.keys()], {
+      encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const realize = (s) => {
+      let out = String(s || '');
+      for (const [tmp, real] of tmpToReal) out = out.split(tmp).join(real);
+      return out.trim();
+    };
+    if (r.error || r.status === null) {
+      return `undefined-name checker could not run -- ${String((r.error && r.error.message) || r.signal || 'no exit status').slice(0, 200)}`;
+    }
+    if (r.status === 0) return null;
+    const detail = realize(r.stdout) || realize(r.stderr).slice(0, 200);
+    if (r.status === 1) {
+      return `produced module has names it neither defines nor imports -- undefined name(s): ${detail.split('\n').join('; ')}`;
+    }
+    return `undefined-name checker failed (exit ${r.status}) -- ${detail}`;
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best-effort */ }
+  }
 }
 
 // Real `python3 -m py_compile` on every produced .py file, independent of the AST
