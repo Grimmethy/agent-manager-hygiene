@@ -46,39 +46,63 @@ const BEST_EFFORT_NAME_RE = /\b[A-Za-z0-9_$]*(?:safe|try_|maybe|best_?effort|pro
 // stripped: stripComments(body).trim(). text: whole file. headerIndex: m.index of the
 // catch/except header. closeIndex: index of the closing `}` (JS) / last char of the block
 // (Python). Returns 'high' | 'low'. Pure string work, no AST.
-function classifyCatchConfidence({ stripped, text, headerIndex, closeIndex, isPython }) {
-  if (!CONFIDENCE_TIER_ON) return 'high';
+// Each rule takes the same argument object as classifyCatchConfidence and returns 'high' or
+// 'low' to decide the tier, or null to fall through to the next rule. Order in
+// CONFIDENCE_RULES is significant: the first non-null verdict wins.
 
-  // Genuinely silent -> HIGH.
+// Genuinely silent -> HIGH.
+function ruleGenuinelySilent({ stripped, isPython }) {
   if (stripped.length === 0) return 'high';
   if (isPython && PY_EMPTY_EXCEPT_RE.test(stripped)) return 'high';
+  return null;
+}
 
-  // Deliberate control flow in the body -> LOW.
+// Deliberate control flow in the body -> LOW.
+function ruleDeliberateControlFlow({ stripped }) {
   if (RETURN_RE.test(stripped)) return 'low';
   if (LOOP_CTRL_RE.test(stripped)) return 'low';
+  return null;
+}
 
-  // Terminal clause of a try/…/finally whose finally is non-empty -> LOW (JS best-effort;
-  // a Python miss just stays HIGH).
-  if (!isPython && typeof closeIndex === 'number') {
-    const after = text.slice(closeIndex + 1, closeIndex + 400);
-    const fin = after.match(/^\s*finally\s*\{/);
-    if (fin) {
-      const finBody = extractBraceBody(text, closeIndex + 1 + fin[0].length - 1);
-      if (finBody !== null && stripComments(finBody).trim().length > 0) return 'low';
-    }
-  }
+// Terminal clause of a try/…/finally whose finally is non-empty -> LOW (JS best-effort;
+// a Python miss just stays HIGH).
+function ruleJsFinallyNonEmpty({ text, closeIndex, isPython }) {
+  if (isPython || typeof closeIndex !== 'number') return null;
+  const after = text.slice(closeIndex + 1, closeIndex + 400);
+  const fin = after.match(/^\s*finally\s*\{/);
+  if (!fin) return null;
+  const finBody = extractBraceBody(text, closeIndex + 1 + fin[0].length - 1);
+  if (finBody !== null && stripComments(finBody).trim().length > 0) return 'low';
+  return null;
+}
 
-  // Best-effort signal in the 12 lines above the header (a comment, or a `safe*`/`try_*`
-  // enclosing name). Loose on purpose -- a wrong LOW only reroutes to the digest, never
-  // drops the finding.
+// Best-effort signal in the 12 lines above the header (a comment, or a `safe*`/`try_*`
+// enclosing name). Loose on purpose -- a wrong LOW only reroutes to the digest, never
+// drops the finding.
+function ruleBestEffortSignal({ text, headerIndex }) {
   const upTo = text.slice(0, headerIndex);
   const preWindow = upTo.split('\n').slice(-13).join('\n');
   if (BEST_EFFORT_COMMENT_RE.test(preWindow) || BEST_EFFORT_NAME_RE.test(preWindow)) return 'low';
+  return null;
+}
 
-  // Body has content but no control flow at all (bare assignment / lone call) -> genuinely
-  // silent, HIGH.
-  if (!CTRL_FLOW_RE.test(stripped)) return 'high';
+const CONFIDENCE_RULES = [
+  ruleGenuinelySilent,
+  ruleDeliberateControlFlow,
+  ruleJsFinallyNonEmpty,
+  ruleBestEffortSignal,
+];
 
+// stripped / text / headerIndex / closeIndex / isPython: see the comment above. Returns 'high' | 'low'.
+function classifyCatchConfidence({ stripped, text, headerIndex, closeIndex, isPython }) {
+  if (!CONFIDENCE_TIER_ON) return 'high';
+  const args = { stripped, text, headerIndex, closeIndex, isPython };
+  for (const rule of CONFIDENCE_RULES) {
+    const verdict = rule(args);
+    if (verdict !== null) return verdict;
+  }
+  // No rule fired: no deliberate control flow and no best-effort signal, so this is a bare
+  // assignment or lone call that falls through -> genuinely silent, HIGH.
   return 'high';
 }
 const LOOP_CONTEXT_WINDOW_LINES = 40;
@@ -246,6 +270,19 @@ function bodyFingerprint(strippedBody) {
   return String(strippedBody || '').replace(/\s+/g, ' ').trim();
 }
 
+// Silent-catch dismissal (HUB0023 2/3). The pure rules module (HUB0023 1/3) is not in this checkout, so the stand-in
+// classifier below returns 'keep' for every site: nothing is dismissed until a real rule exists. A 'benign' verdict
+// removes the finding and is recorded (history event + per-reason counter); 'keep' leaves the finding untouched.
+const silentCatchDismissalCounts = {};
+const silentCatchDismissalEvents = [];
+function classifySilentCatch({ relPath, siteKey, confidence, isPython }) {
+  return { tier: 'keep', reason: null };
+}
+function recordSilentCatchDismissal(siteKey, reason) {
+  silentCatchDismissalEvents.push({ kind: 'silent-catch-dismissed', siteKey, reason });
+  silentCatchDismissalCounts[reason] = (silentCatchDismissalCounts[reason] || 0) + 1;
+}
+
 function findSilentCatchBlocks(text, relPath) {
   // Test / fixture / mock files deliberately swallow errors to exercise failure paths;
   // flagging them is noise. Matches performance-scan.js's use of the same helper.
@@ -278,6 +315,9 @@ function findSilentCatchBlocks(text, relPath) {
       const confidence = classifyCatchConfidence({
         stripped, text, headerIndex: m.index, closeIndex: openIndex + 1 + body.length, isPython: false,
       });
+      const siteKey = `${relPath}:${m.index}`;
+      const verdict = classifySilentCatch({ relPath, siteKey, confidence, isPython: false });
+      if (verdict.tier === 'benign') { recordSilentCatchDismissal(siteKey, verdict.reason); continue; }
       const baseDetail = stripped.length === 0
         ? 'catch block is empty -- the error is silently discarded with no log/rethrow/metric'
         : 'catch block does not appear to log, rethrow, or otherwise surface the error';
@@ -321,6 +361,9 @@ function findSilentExceptBlocks(text, relPath) {
       const confidence = classifyCatchConfidence({
         stripped, text, headerIndex: m.index, closeIndex: block.endIndex, isPython: true,
       });
+      const siteKey = `${relPath}:${m.index}`;
+      const verdict = classifySilentCatch({ relPath, siteKey, confidence, isPython: true });
+      if (verdict.tier === 'benign') { recordSilentCatchDismissal(siteKey, verdict.reason); continue; }
       const baseDetail = isEmpty
         ? 'except block is empty (only pass/.../a comment) -- the exception is silently discarded with no log/re-raise/metric'
         : 'except block does not appear to log, re-raise, or otherwise surface the exception';
@@ -385,7 +428,9 @@ function hasOtelDependency(repoRoot) {
     try {
       const text = fs.readFileSync(path.join(repoRoot, file), 'utf8');
       if (re.test(text)) return true;
-    } catch {}
+    } catch (e) {
+      console.error(`observability-scan: failed to read ${file} for OTel dependency check: ${e.message}`);
+    }
   }
   return false;
 }
@@ -454,7 +499,7 @@ function findMissingReservedAttributes(repoRoot, files) {
 // Scans one project (a clonePath, already onboarded elsewhere -- this script never
 // clones anything itself). Returns findings with projectSlug/scannedAt attached, ready
 // to append to queue/observability-flags.json.
-function scanProject(clonePath, projectSlug) {
+async function scanProject(clonePath, projectSlug) {
   const allFiles = listSourceFiles(clonePath, SCAN_EXTENSIONS);
   // One read+check per file, up front, so every rule below (silent-catch-block,
   // unguarded-loop, OTel naming, reserved-attribute) skips minified/bundled files the
@@ -467,25 +512,47 @@ function scanProject(clonePath, projectSlug) {
   const scannedAt = new Date().toISOString();
   const findings = [];
 
-  for (const file of files) {
-    let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+  // Parallel read all files to avoid blocking I/O
+  const fileContents = await Promise.all(files.map(async (file) => {
+    try {
+      const text = await fs.promises.readFile(file, 'utf8');
+      return { file, text };
+    } catch {
+      return { file, text: null };
+    }
+  }));
+
+  for (const { file, text } of fileContents) {
+    if (!text) continue;
     const relPath = path.relative(clonePath, file).replace(/\\/g, '/');
     findings.push(...findSilentCatchBlocks(text, relPath));
     findings.push(...findUnguardedLoops(text, relPath));
   }
 
   if (hasOtelDependency(clonePath)) {
-    for (const file of files) {
-      let text;
-      try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const { file, text } of fileContents) {
+      if (!text) continue;
       const relPath = path.relative(clonePath, file).replace(/\\/g, '/');
       findings.push(...findOtelNamingViolations(text, relPath));
     }
     findings.push(...findMissingReservedAttributes(clonePath, files));
   }
 
-  return findings.map((f) => ({ ...f, projectSlug, scannedAt }));
+  // Combine findings: deduplicate by rule + file + line (multiple detectors can flag the same site)
+  const combined = combineFindings(findings);
+  return combined.map((f) => ({ ...f, projectSlug, scannedAt }));
+}
+
+// Combine findings from multiple detectors: same rule + file + line = one finding
+function combineFindings(findings) {
+  const seen = new Map();
+  for (const f of findings) {
+    const key = `${f.rule}:${f.file}:${f.line}`;
+    if (!seen.has(key)) {
+      seen.set(key, f);
+    }
+  }
+  return Array.from(seen.values());
 }
 
 module.exports = {

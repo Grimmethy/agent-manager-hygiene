@@ -282,10 +282,14 @@ function countCallSites(symbol, definingFile, searchRoots, repoRoot) {
                 hits.push({ file: path.relative(repoRoot, fullPath).replace(/\\/g, '/'), line: lineNum });
               }
             }
-          } catch {}
+          } catch (err) {
+            process.stderr.write(`[unused-export-scan] failed to read ${path.relative(repoRoot, fullPath).replace(/\\/g, '/')} (${err?.code || 'unknown'}): ${err?.message ?? err}\n`);
+          }
         }
       }
-    } catch {}
+    } catch (err) {
+      process.stderr.write(`[unused-export-scan] failed to read directory ${path.relative(repoRoot, dir).replace(/\\/g, '/') || '.'} (${err?.code || 'unknown'}): ${err?.message ?? err}\n`);
+    }
   }
 
   for (const root of searchRoots) {
@@ -340,7 +344,7 @@ function scan() {
       if (file.endsWith('.d.ts')) continue; // ambient declarations, not definitions
       let fileText = null; // read lazily, once per file
       const readText = () => {
-        if (fileText === null) { try { fileText = fs.readFileSync(file, 'utf8'); } catch { fileText = ''; } }
+        if (fileText === null) { try { fileText = fs.readFileSync(file, 'utf8'); } catch (err) { process.stderr.write(`[unused-export-scan] failed to read ${file}: ${err?.message ?? err}\n`); throw err; } }
         return fileText;
       };
       const names = extractExports(file);

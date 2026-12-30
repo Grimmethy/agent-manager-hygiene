@@ -216,6 +216,40 @@ test('test-only commit -> NOT skipped, task returned', () => {
   assert.equal(task.id, `change-review-${c2.slice(0, 7)}`);
 });
 
+// A fork keeps the project it came from as the remote 'upstream' (friction 2347). Commits reachable from upstream/* are the other project's own work.
+function addUpstream(repo, sha) {
+  const bare = path.join(repo.root, 'upstream.git');
+  git(repo.root, ['init', '-q', '--bare', '-b', 'main', bare]);
+  git(repo.dir, ['remote', 'add', 'upstream', bare]);
+  git(repo.dir, ['push', '-q', 'upstream', `${sha}:refs/heads/main`]);
+  git(repo.dir, ['fetch', '-q', 'upstream']);
+}
+
+test('a commit reachable from the upstream remote is skipped with reason upstream; our own commit after it is reviewed', () => {
+  const repo = makeGitRepo();
+  const c1 = repo.commit({ 'a.js': 'v0\n' }, 'c1');
+  const c2 = repo.commit({ 'a.test.js': "require('node:test')('t', () => {});\n" }, 'upstream tests');
+  addUpstream(repo, c2);
+  const c3 = repo.commit({ 'b.test.js': "require('node:test')('u', () => {});\n" }, 'our patch');
+  writeCursor(repo.dir, c1);
+  const { mod, getConfig, taskIdExistsInQueue } = freshPlugin(repo.dir);
+  const task = mod.nextChangeReviewTask({ getConfig, taskIdExistsInQueue });
+  assert.equal(task.id, `change-review-${c3.slice(0, 7)}`, 'our own patch commit is still reviewed');
+  const skipped = JSON.parse(fs.readFileSync(path.join(repo.dir, 'change-review-skipped.json'), 'utf8'));
+  assert.deepEqual(skipped.map((e) => [e.sha, e.reason]), [[c2, 'upstream']]);
+});
+
+test('without an upstream remote the same commit is reviewed as before', () => {
+  const repo = makeGitRepo();
+  const c1 = repo.commit({ 'a.js': 'v0\n' }, 'c1');
+  const c2 = repo.commit({ 'a.test.js': "require('node:test')('t', () => {});\n" }, 'tests');
+  writeCursor(repo.dir, c1);
+  const { mod, getConfig, taskIdExistsInQueue } = freshPlugin(repo.dir);
+  const task = mod.nextChangeReviewTask({ getConfig, taskIdExistsInQueue });
+  assert.equal(task.id, `change-review-${c2.slice(0, 7)}`);
+  assert.ok(!fs.existsSync(path.join(repo.dir, 'change-review-skipped.json')));
+});
+
 test('oversized commit -> skipped, reason too-large, recorded', () => {
   const repo = makeGitRepo();
   repo.commit({ 'a.js': 'v0\n' }, 'c1');
