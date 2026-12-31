@@ -202,6 +202,15 @@ test('stripNonCode: real division is left alone', () => {
 // any case) is skipped by every scanner that walks through listSourceFiles; the same rule lives in agent-manager core's src/lib/archived-dirs.js.
 const { isArchivedDirName } = require('./scan-utils.js');
 
+test('extractIdentifiers returns the locals and functions of tests/fixtures/naming-mix.js', () => {
+  const { extractIdentifiers } = require('./scan-utils.js');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'naming-mix.js'), 'utf8');
+  const found = extractIdentifiers(src).map((i) => `${i.kind}:${i.name}`);
+  for (const want of ['function:load_config', 'function:parseValue', 'variable:user_id', 'variable:userName', 'variable:retry_count', 'variable:maxSize']) {
+    assert.ok(found.includes(want), want);
+  }
+});
+
 test('isArchivedDirName matches archive / archived in any case with an optional underscore, and nothing that merely contains the word', () => {
   for (const n of ['archive', 'archived', 'Archive', 'ARCHIVED', '_archive', '_archived']) assert.equal(isArchivedDirName(n), true, n);
   for (const n of ['archives', 'archiver', 'my-archive', 'archive2', 'src', '', null, undefined, '.archive']) assert.equal(isArchivedDirName(n), false, String(n));
