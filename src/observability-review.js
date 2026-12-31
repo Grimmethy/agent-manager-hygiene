@@ -4,8 +4,7 @@
 // src/maintenance/ 2026-08-23, then extracted into this out-of-tree agent-manager-hygiene
 // plugin 2026-08-27 (the "fully separate npm later" that move was staging for). Wired via
 // register(deps) from ../register.js with the injected-deps bag; the pure detector
-// (observability-scan.js) stays in agent-manager core (staleness-fastpath.js re-runs its
-// rules), imported here as ./observability-scan.js.
+// (observability-scan.js) lives in this plugin's src/, imported here as ./observability-scan.js.
 //
 // REDIRECTED 2026-08-20 (Grimmethy: "What tangible benefits are we getting from the huge
 // number of observability review tasks?" -> real numbers showed 2,025 real Ollama calls /
@@ -62,7 +61,7 @@ function makeFileCache(repoRoot) {
     if (content && !minified) {
       try {
         silentCatch = findSilentCatchBlocks(content, relPath).filter((f) => f.rule === 'silent-catch-block');
-      } catch { silentCatch = []; }
+      } catch (err) { console.error("[observability-review] findSilentCatchBlocks failed for " + relPath + ": " + err.message); silentCatch = []; }
     }
     const entry = { content, minified, silentCatch };
     cache.set(relPath, entry);
@@ -330,6 +329,7 @@ function observabilityFixImplementPrompt(task, planText) {
       ? `NOTE: ${namedButMissing.join(', ')} named by this candidate could not be read (does not exist at that path, or is outside the repo). If your plan calls for creating this file, use mode "create". If your plan assumed this file already exists and you cannot proceed without seeing its real content, output the empty string instead of guessing at content you were never shown.`
       : '',
     '',
+    'Each "find" value MUST occur EXACTLY ONCE in the target file: a find that matches zero places or more than one place is rejected by the applier and the task is requeued. If the text you want to target is not unique, extend "find" with the adjacent lines (or a nearby unique token) until it is unique.',
     'Ground every "find" value in the real file content shown above, character for character -- never in your own memory of the plan or candidate write-up.',
     '',
     capabilityProfileBlock(),
@@ -667,6 +667,9 @@ function register({ getConfig, nextCandidateFulfillmentTask, taskIdExistsInQueue
           const r = applyArchDiscoveryCandidates({
             implementResponse: one, candidatesPath: observabilityFixCandidatesPath,
             docTitle: '# Observability Fix Candidates', snippet: item.snippet,
+            // dedupe: skip a finding already filed for this file + function (master, open agent/* branches, or this tree).
+            // Same reason as the dedupe option at observability-review.js:581-584 (2026-09-26, AC-187 vs AC-51).
+            dedupe: true,
           });
           if (r && !r.skipped) filed += 1;
         } else {

@@ -5,7 +5,7 @@
 // the intent to further separate it into a fully separate npm later"). That extraction
 // happened 2026-08-27: this module now lives in the out-of-tree agent-manager-hygiene
 // plugin. Same two-stage shape observability_review/observability_fix proved out: a
-// deterministic scanner (function-length-scan.js, staying in agent-manager core) flags
+// deterministic scanner (function-length-scan.js, which lives in this plugin's src/) flags
 // candidates, this review stage judges genuine vs. false positive and writes a vetted
 // candidate, and a generic consumer (agent-manager's nextCandidateFulfillmentTask, reused
 // as-is) turns a vetted candidate into a real decomposition diff.
@@ -219,9 +219,19 @@ function nextFunctionLengthReviewTask({ repoRoot, pipelineDir, defaultDomain, ta
   const flagsPath = path.join(pipelineDir, 'queue', 'function-length-flags.json');
 
   let coverage;
-  try { coverage = JSON.parse(readIfExists(coveragePath) || '{}'); } catch { coverage = {}; }
+  try {
+    coverage = JSON.parse(readIfExists(coveragePath) || '{}');
+  } catch (err) {
+    console.error(`function-length-review: ignoring unparseable coverage file ${coveragePath}: ${err && err.message}`);
+    coverage = {};
+  }
   let flags;
-  try { flags = JSON.parse(readIfExists(flagsPath) || '[]'); } catch { flags = []; }
+  try {
+    flags = JSON.parse(readIfExists(flagsPath) || '[]');
+  } catch (err) {
+    console.error(`function-length-review: ignoring unparseable flags file ${flagsPath}: ${err && err.message}`);
+    flags = [];
+  }
 
   const now = Date.now();
   const lastScannedAt = coverage.lastScannedAt ? Date.parse(coverage.lastScannedAt) : NaN;

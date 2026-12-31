@@ -318,12 +318,12 @@ test('findMissingReservedAttributes reports nothing when every reserved attribut
   assert.deepEqual(findMissingReservedAttributes(repoRoot, [file]), []);
 });
 
-test('scanProject combines catch/loop findings and skips OTel-only rules with no OTel dependency', () => {
+test('scanProject combines catch/loop findings and skips OTel-only rules with no OTel dependency', async () => {
   const repoRoot = makeTempRepo();
   writeFixture(repoRoot, 'package.json', JSON.stringify({ dependencies: {} }));
   writeFixture(repoRoot, 'worker.js', 'try {\n  risky();\n} catch {}\nwhile (true) {\n  doWork();\n}\n');
 
-  const findings = scanProject(repoRoot, 'test-project');
+  const findings = await scanProject(repoRoot, 'test-project');
   const rules = findings.map((f) => f.rule);
   assert.ok(rules.includes('silent-catch-block'));
   assert.ok(rules.includes('unguarded-long-running-loop'));
@@ -335,12 +335,12 @@ test('scanProject combines catch/loop findings and skips OTel-only rules with no
   }
 });
 
-test('scanProject runs the OTel-only rules when the project depends on an OpenTelemetry SDK', () => {
+test('scanProject runs the OTel-only rules when the project depends on an OpenTelemetry SDK', async () => {
   const repoRoot = makeTempRepo();
   writeFixture(repoRoot, 'package.json', JSON.stringify({ dependencies: { '@opentelemetry/api': '^1.0.0' } }));
   writeFixture(repoRoot, 'app.js', "span.setAttribute('Bad.Name', 1);\n");
 
-  const findings = scanProject(repoRoot, 'test-project');
+  const findings = await scanProject(repoRoot, 'test-project');
   const rules = findings.map((f) => f.rule);
   assert.ok(rules.includes('otel-naming-convention'));
   assert.ok(rules.includes('missing-reserved-attribute'));
@@ -409,4 +409,12 @@ test('silent-catch-block: a same-file helper is a JS/TS rule only -- Python exce
 test('silent-catch-block: state-setter surfacing is JS/TS only -- a Python except with a set_* call is unchanged', () => {
   const py = 'try:\n    a()\nexcept Exception as e:\n    set_detail(str(e))\n';
   assert.equal(findSilentCatchBlocks(py, 'x.py').length, 1);
+});
+
+test('silent-catch dismissal: a Python except swallow is still reported and not dismissed', () => {
+  const text = 'try:\n  x()\nexcept Exception as e:\n  pass\n';
+  const findings = findSilentCatchBlocks(text, 'pkg/mod.py');
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].rule, 'silent-catch-block');
+  assert.equal(findings[0].dismissed, undefined);
 });
