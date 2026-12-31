@@ -368,6 +368,10 @@ Restructure the loop to process files in batches of 10 using a `for` loop to gro
 Benefits:  
 The event loop is blocked fewer times, reducing the risk of timeout or hang under load. Memory growth is mitigated by limiting the number of sync calls. The fix uses only synchronous primitives and existing code structure — no async, no new dependencies, no logging/metrics — and is fully compatible with the project’s current capabilities.
 
+**Brain-dump note (bd-1795513193415-potential-unbounded-memory-growth-in-ove):** The brain dump claims that if `oversized` is built by reading all files in a directory without pagination, the `oversized` array could grow without bound for large directories, possibly reaching thousands of entries. This is unrelated to AC-16 but overlaps with the unbounded memory growth described above. Status: unverified. The code that builds `oversized` has not been located in this repo.
+
+Open item: grep for `oversized` across `src/` to find where it is built, and check whether the directory read that fills it is bounded (page size or cap). This is a documented follow-up only; no code change is made for it yet.
+
 ### AC-17 · Fix Blocking File Reads in Scan Loop
 Strength: Strong
 Files: src/unused-export-scan.js
