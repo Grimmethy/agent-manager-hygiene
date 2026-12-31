@@ -29,6 +29,7 @@ const path = require('path');
 
 const { getConfig } = require('agent-manager/src/config.js');
 const store = require('../src/suppression-store.js');
+const { logSwallowed } = require('../src/log-swallowed.js');
 
 const REVIEW_SOURCES = new Set(['observability_review', 'performance_review', 'function_length_review']);
 const APPLY = process.argv.includes('--apply');
@@ -62,7 +63,7 @@ function loadReviewTasks(pipelineDir, projects) {
     for (const name of fs.readdirSync(dir)) {
       if (!name.endsWith('.json')) continue;
       let t;
-      try { t = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch { continue; }
+      try { t = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch (err) { logSwallowed('backfill-corrupt-task-json', path.join(dir, name), err); continue; }
       if (!t || !REVIEW_SOURCES.has(t.source)) continue;
       if (projects && !projects.has((t.promptContext || {}).projectSlug)) continue;
       const at = t.reviewedAt || t.mergedAt || t.claimedAt || t.createdAt || null;
