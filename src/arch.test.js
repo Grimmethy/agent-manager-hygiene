@@ -513,3 +513,24 @@ test('nextArchDiscoveryTask treats a dirty-flagged community as uncovered even w
   const signals = JSON.parse(fs.readFileSync(communityDirtySignalsPath, 'utf8'));
   assert.equal('0' in signals, false, 'the dirty signal must be cleared once a task is created for it');
 });
+
+test('loadGraph returns null on a corrupt graph and logs one silent-catch line naming the file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arch-graph-'));
+  const graphPath = path.join(dir, 'graph.json');
+  fs.writeFileSync(graphPath, '{not json');
+  const { loadGraph } = require('./arch.js');
+  const written = [];
+  const origWrite = process.stderr.write;
+  process.stderr.write = (chunk) => { written.push(String(chunk)); return true; };
+  let result;
+  try {
+    result = loadGraph(graphPath);
+  } finally {
+    process.stderr.write = origWrite;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(result, null);
+  const lines = written.filter((l) => l.startsWith('[silent-catch]'));
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].includes(graphPath), 'the logged line must name the graph file');
+});
