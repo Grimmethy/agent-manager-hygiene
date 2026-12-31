@@ -15,6 +15,7 @@ const FAMILIES = {
   unused_export: { key: 'unused_export', label: 'Unused exports', order: 40, idPrefixes: ['deadcode-'] },
   arch: { key: 'arch', label: 'Architecture', order: 50, idPrefixes: ['arch-'] },
   change_review: { key: 'change_review', label: 'Change review', order: 60, idPrefixes: ['change-review-'] },
+  comment_drift: { key: 'comment_drift', label: 'Comment drift', order: 70, idPrefixes: ['comment-drift-'] },
 };
 
 function hygieneFamily(key, { candidateDoc = false } = {}) {
