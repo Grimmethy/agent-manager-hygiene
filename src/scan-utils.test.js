@@ -11,7 +11,13 @@ const assert = require('node:assert/strict');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const { extractBraceBody, extractIndentedBlock, leadingWhitespace, listSourceFiles, isLikelyMinified, lineOfIndex } = require('./scan-utils.js');
+const { extractBraceBody, extractIndentedBlock, leadingWhitespace, listSourceFiles, isLikelyMinified, lineOfIndex, isVendoredPath } = require('./scan-utils.js');
+
+test('isVendoredPath is true for a vendor path and false for a non-vendor path', () => {
+  assert.equal(isVendoredPath('vendor/tokenfold/a.js'), true);
+  assert.equal(isVendoredPath('static/vendor/lib.js'), true);
+  assert.equal(isVendoredPath('src/a.js'), false);
+});
 
 test('extractBraceBody returns the body between matching braces', () => {
   const text = 'function f() { return 1; }';

@@ -15,4 +15,4 @@ const userName = 'ada';
 let retry_count = 0;
 let maxSize = 10;
 
-module.exports = { load_config, parseValue, user_id, userName, retry_count, maxSize };
+module.exports = { parseValue, userName, maxSize };

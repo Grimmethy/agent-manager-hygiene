@@ -22,6 +22,14 @@ test('register registers naming-consistency-review at priority 0', () => {
   assert.equal(calls[0].opts.priority, 0);
 });
 
+test('register.js wires naming-consistency-review after function-length-review, as the last ladder entry', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'register.js'), 'utf8');
+  const order = [...src.matchAll(/^require\('\.\/src\/([\w-]+)\.js'\)\.register\(deps\);/gm)].map((m) => m[1]);
+  assert.ok(order.includes('function-length-review'));
+  assert.equal(order[order.length - 1], 'naming-consistency-review');
+  assert.ok(order.indexOf('function-length-review') < order.indexOf('naming-consistency-review'));
+});
+
 test('vendored, test-fixture, single-occurrence and exception-pattern flags are dismissed and each dismissal is written to history', async () => {
   const findings = [
     { identifier: 'vend_name', spellings: [{ name: 'vend_name', occurrences: 2, locations: ['vendor/tokenfold/a.js'] }] },

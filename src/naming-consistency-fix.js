@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { reconcileFlags, flagKey } = require('./flag-store.js');
 const { isSuppressed } = require('./suppression-store.js');
+const { isVendoredPath } = require('./scan-utils.js');
 
 const SNAKE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 
@@ -51,6 +52,12 @@ function fix(ctx, flag) {
     return { status: 'skipped', reason: 'not-snake-case' };
   }
 
+  // Vendored third-party code is never project-owned, so it is never renamed.
+  if (isVendoredPath(flag.file)) {
+    recordEvent(ctx, { ...base, status: 'skipped', reason: 'vendored-path' });
+    return { status: 'skipped', reason: 'vendored-path' };
+  }
+
   // 2. Dedup against the queued flags for this project.
   const projectTag = ctx.projectTag;
   const tagged = { ...flag, projectSlug: projectTag };
@@ -78,7 +85,15 @@ function fix(ctx, flag) {
     return { status: 'skipped', reason: 'collision', to: target };
   }
 
-  // 5. Rename every whole-word occurrence and record the rename.
+  // 5. Exported names are a public contract: never renamed, only locals are.
+  const exportedHere = new RegExp(
+    `module\\.exports\\s*=[^;]*\\b${escapeRe(name)}\\b|\\bexport\\s*\\{[^}]*\\b${escapeRe(name)}\\b|\\bexport\\s+(?:async\\s+)?(?:const|let|var|function|class)\\s+${escapeRe(name)}\\b`
+  ).test(text);
+  if (exportedHere) {
+    recordEvent(ctx, { ...base, status: 'skipped', reason: 'exported' });
+    return { status: 'skipped', reason: 'exported' };
+  }
+  // 6. Rename every whole-word occurrence and record the rename.
   const out = text.replace(new RegExp(`\\b${escapeRe(name)}\\b`, 'g'), target);
   fs.writeFileSync(abs, out);
   recordEvent(ctx, { ...base, status: 'renamed', to: target });

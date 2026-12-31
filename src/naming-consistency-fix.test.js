@@ -82,8 +82,26 @@ test('a duplicate flag already queued for the same rule::file::line is skipped',
   assert.equal(r.reason, 'duplicate-flag');
 });
 
+test('a file under a vendor path is skipped and left byte-identical', () => {
+  const src = 'let retry_count = 0;\nmodule.exports = { retry_count };\n';
+  const { repoRoot, pipelineDir } = tempRepo({ 'vendor/lib/v.js': src });
+  const ctx = { repoRoot, pipelineDir, projectTag: 'p', flags: [], history: [] };
+  const r = fix(ctx, { rule: 'naming_consistency', file: 'vendor/lib/v.js', line: 1, identifier: 'retry_count' });
+  assert.deepEqual(r, { status: 'skipped', reason: 'vendored-path' });
+  assert.equal(fs.readFileSync(path.join(repoRoot, 'vendor/lib/v.js'), 'utf8'), src);
+});
+
+test('an exported snake_case name is never renamed, and the skip is recorded', () => {
+  const src = 'let user_id = 1;\nmodule.exports = { user_id };\n';
+  const { repoRoot, pipelineDir } = tempRepo({ 'src/f.js': src });
+  const ctx = { repoRoot, pipelineDir, projectTag: 'p', flags: [], history: [] };
+  const r = fix(ctx, { rule: 'naming_consistency', file: 'src/f.js', line: 1, identifier: 'user_id' });
+  assert.deepEqual(r, { status: 'skipped', reason: 'exported' });
+  assert.equal(fs.readFileSync(path.join(repoRoot, 'src/f.js'), 'utf8'), src);
+});
+
 test('a second genuine pair in the same src file is not deduplicated away and both are renamed', () => {
-  const src = 'let first_pair = 1;\nlet second_pair = 2;\nmodule.exports = { first_pair, second_pair };\n';
+  const src = 'let first_pair = 1;\nlet second_pair = 2;\nconsole.log(first_pair, second_pair);\n';
   const { repoRoot, pipelineDir } = tempRepo({ 'src/e.js': src });
   const ctx = { repoRoot, pipelineDir, projectTag: 'p', flags: [], history: [] };
   assert.equal(fix(ctx, { rule: 'naming_consistency', file: 'src/e.js', line: 1, identifier: 'first_pair' }).status, 'renamed');

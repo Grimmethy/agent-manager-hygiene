@@ -31,6 +31,8 @@ require('./src/triage-sources.js').register(deps);
 require('./src/arch.js').register(deps);
 require('./src/unused-export.js').register(deps);
 require('./src/change-review.js').register(deps);
+// Lowest-priority hygiene source: must stay the last ladder entry.
+require('./src/naming-consistency-review.js').register(deps);
 
 // ADR-0022 Stage B: register how observability_review / performance_review scanner rules
 // are re-run against a file's current content, for agent-manager's staleness-fastpath.js
