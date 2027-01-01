@@ -7,7 +7,7 @@
 
 ## Areas
 
-- [[doc/index/agent-manager-hygiene-root|./]] -- 7 files
+- [[doc/index/agent-manager-hygiene-root|./]] -- 8 files
 - [[doc/index/agent-manager-hygiene-docs|Docs/]] -- 4 files
 - [[doc/index/agent-manager-hygiene-docs-2|docs/]] -- 3 files
 - [[doc/index/agent-manager-hygiene-docs-agents|docs/agents/]] -- 1 file
@@ -22,8 +22,8 @@
 - [[doc/index/agent-manager-hygiene-fixtures-dependency-hygiene-scan-unused-duplicate-src|fixtures/dependency-hygiene-scan/unused-duplicate/src/]] -- 1 file
 - [[doc/index/agent-manager-hygiene-fixtures-dependency-hygiene-scan-vendored-missing|fixtures/dependency-hygiene-scan/vendored-missing/]] -- 1 file
 - [[doc/index/agent-manager-hygiene-fixtures-dependency-hygiene-scan-vendored-missing-src|fixtures/dependency-hygiene-scan/vendored-missing/src/]] -- 1 file
-- [[doc/index/agent-manager-hygiene-scripts|scripts/]] -- 7 files
-- [[doc/index/agent-manager-hygiene-src|src/]] -- 92 files
+- [[doc/index/agent-manager-hygiene-scripts|scripts/]] -- 8 files
+- [[doc/index/agent-manager-hygiene-src|src/]] -- 99 files
 - [[doc/index/agent-manager-hygiene-test-health-temp|test-health-temp/]] -- 1 file
 - [[doc/index/agent-manager-hygiene-tests|tests/]] -- 1 file
 <!-- wiki-index:end -->
