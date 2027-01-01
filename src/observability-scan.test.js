@@ -260,6 +260,50 @@ test('findUnguardedLoops does not flag a while(true) that writes a heartbeat', (
   assert.equal(findUnguardedLoops(text, 'worker.js').length, 0);
 });
 
+test('unreadable-source-file detail uses the error message when the error has no code (mutant: && -> || at line 484)', () => {
+  const repo = makeTempRepo();
+  const file = writeFixture(repo, 'a.js', 'const x = 1;\n');
+  const realRead = fs.readFileSync;
+  fs.readFileSync = () => { throw new Error('boom'); };
+  try {
+    const findings = findMissingReservedAttributes(repo, [file]).filter((f) => f.rule === 'unreadable-source-file');
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].detail, /could not be read \(boom\)/);
+  } finally {
+    fs.readFileSync = realRead;
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('unreadable-source-file detail falls back to unknown error when the thrown value is undefined (mutant: && -> || at line 484)', () => {
+  const repo = makeTempRepo();
+  const file = writeFixture(repo, 'a.js', 'const x = 1;\n');
+  const realRead = fs.readFileSync;
+  fs.readFileSync = () => { throw undefined; };
+  try {
+    const findings = findMissingReservedAttributes(repo, [file]).filter((f) => f.rule === 'unreadable-source-file');
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].detail, /could not be read \(unknown error\)/);
+  } finally {
+    fs.readFileSync = realRead;
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('scanProject reports no unreadable-source-file for a file whose async read returns empty text (mutant: && -> || at line 542)', async () => {
+  const repo = makeTempRepo();
+  writeFixture(repo, 'a.js', 'const x = 1;\n');
+  const realPromisesRead = fs.promises.readFile;
+  fs.promises.readFile = async () => '';
+  try {
+    const findings = await scanProject(repo, 'proj');
+    assert.equal(findings.filter((f) => f.rule === 'unreadable-source-file').length, 0);
+  } finally {
+    fs.promises.readFile = realPromisesRead;
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test('isValidOtelName accepts a well-formed namespaced snake_case name', () => {
   assert.equal(isValidOtelName('http.server.request.duration'), null);
 });
