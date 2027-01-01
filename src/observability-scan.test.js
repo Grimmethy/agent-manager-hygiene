@@ -418,3 +418,45 @@ test('silent-catch dismissal: a Python except swallow is still reported and not 
   assert.equal(findings[0].rule, 'silent-catch-block');
   assert.equal(findings[0].dismissed, undefined);
 });
+
+test('unreadable source file (EACCES) in the reserved-attribute check is reported, not silently dropped', () => {
+  const repo = makeTempRepo();
+  const bad = writeFixture(repo, 'src/bad.js', `const x = 'service.name';`);
+  const realRead = fs.readFileSync;
+  fs.readFileSync = function (p, ...rest) {
+    if (path.resolve(String(p)) === path.resolve(bad)) { const e = new Error('EACCES: permission denied'); e.code = 'EACCES'; throw e; }
+    return realRead.apply(fs, [p, ...rest]);
+  };
+  try {
+    const unread = findMissingReservedAttributes(repo, [bad]).filter((f) => f.rule === 'unreadable-source-file');
+    assert.equal(unread.length, 1);
+    assert.equal(unread[0].file, 'src/bad.js');
+    assert.match(unread[0].detail, /EACCES/);
+  } finally {
+    fs.readFileSync = realRead;
+  }
+});
+
+test('scanProject: a file that fails the pre-read filter is reported as unreadable and still excluded from every rule', async () => {
+  const repo = makeTempRepo();
+  const bad = writeFixture(repo, 'src/bad.js', 'try {\n  a();\n} catch (e) {}\n');
+  writeFixture(repo, 'src/ok.js', 'try {\n  a();\n} catch (e) {}\n');
+  const realRead = fs.readFileSync;
+  fs.readFileSync = function (p, ...rest) {
+    if (path.resolve(String(p)) === path.resolve(bad)) { const e = new Error('EMFILE: too many open files'); e.code = 'EMFILE'; throw e; }
+    return realRead.apply(fs, [p, ...rest]);
+  };
+  let findings;
+  try {
+    findings = await scanProject(repo, 'proj');
+  } finally {
+    fs.readFileSync = realRead;
+  }
+  const unread = findings.filter((f) => f.rule === 'unreadable-source-file');
+  assert.equal(unread.length, 1);
+  assert.equal(unread[0].file, 'src/bad.js');
+  assert.match(unread[0].detail, /EMFILE/);
+  assert.equal(unread[0].projectSlug, 'proj');
+  assert.equal(findings.filter((f) => f.file === 'src/bad.js' && f.rule !== 'unreadable-source-file').length, 0);
+  assert.equal(findings.filter((f) => f.rule === 'silent-catch-block' && f.file === 'src/ok.js').length, 1);
+});

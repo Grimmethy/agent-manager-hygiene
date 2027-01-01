@@ -477,23 +477,38 @@ function findOtelNamingViolations(text, relPath) {
 // are meant to exist once (e.g. at Resource construction), not on every call site.
 const RESERVED_ATTRIBUTES = ['service.name', 'error.type'];
 
+// A source file that exists but cannot be read is a scan gap, not a clean file: report it
+// instead of silently excluding it from every rule.
+function unreadableFinding(repoRoot, file, err) {
+  const relPath = path.relative(repoRoot, file).split(path.sep).join('/');
+  const code = (err && (err.code || err.message)) || 'unknown error';
+  return {
+    rule: 'unreadable-source-file',
+    file: relPath,
+    line: null,
+    detail: `source file could not be read (${code}) and was excluded from the scan -- findings for it are unknown, not clean`,
+  };
+}
+
 function findMissingReservedAttributes(repoRoot, files) {
   const found = new Set();
+  const unreadable = [];
   for (const file of files) {
     let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    try { text = fs.readFileSync(file, 'utf8'); } catch (err) { unreadable.push(unreadableFinding(repoRoot, file, err)); continue; }
     for (const attr of RESERVED_ATTRIBUTES) {
       if (found.has(attr)) continue;
       if (text.includes(attr)) found.add(attr);
     }
     if (found.size === RESERVED_ATTRIBUTES.length) break;
   }
-  return RESERVED_ATTRIBUTES.filter((attr) => !found.has(attr)).map((attr) => ({
+  const missing = RESERVED_ATTRIBUTES.filter((attr) => !found.has(attr)).map((attr) => ({
     rule: 'missing-reserved-attribute',
     file: null,
     line: null,
     detail: `project depends on an OpenTelemetry SDK but '${attr}' was not found anywhere in scanned source -- required by semantic-conventions.md`,
   }));
+  return [...unreadable, ...missing];
 }
 
 // Scans one project (a clonePath, already onboarded elsewhere -- this script never
@@ -504,25 +519,27 @@ async function scanProject(clonePath, projectSlug) {
   // One read+check per file, up front, so every rule below (silent-catch-block,
   // unguarded-loop, OTel naming, reserved-attribute) skips minified/bundled files the
   // same way instead of each needing its own guard -- see isLikelyMinified's own comment.
+  const unreadableFindings = [];
   const files = allFiles.filter((file) => {
     let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return false; }
+    try { text = fs.readFileSync(file, 'utf8'); } catch (err) { unreadableFindings.push(unreadableFinding(clonePath, file, err)); return false; }
     return !isLikelyMinified(text);
   });
   const scannedAt = new Date().toISOString();
-  const findings = [];
+  const findings = [...unreadableFindings];
 
   // Parallel read all files to avoid blocking I/O
   const fileContents = await Promise.all(files.map(async (file) => {
     try {
       const text = await fs.promises.readFile(file, 'utf8');
       return { file, text };
-    } catch {
-      return { file, text: null };
+    } catch (err) {
+      return { file, text: null, error: err };
     }
   }));
 
-  for (const { file, text } of fileContents) {
+  for (const { file, text, error } of fileContents) {
+    if (!text && error) findings.push(unreadableFinding(clonePath, file, error));
     if (!text) continue;
     const relPath = path.relative(clonePath, file).replace(/\\/g, '/');
     findings.push(...findSilentCatchBlocks(text, relPath));
