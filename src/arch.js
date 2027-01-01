@@ -16,6 +16,7 @@
 // arch-import-fetch is a repo-search harness shared with non-hygiene self-audit sources.
 
 const { hygieneFamily } = require('./hygiene-family.js');
+const { logSwallowed } = require('./log-swallowed.js');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -77,7 +78,8 @@ function loadGraph(graphPath) {
   let graph;
   try {
     graph = JSON.parse(graphText);
-  } catch {
+  } catch (error) {
+    logSwallowed('arch loadGraph', graphPath, error);
     return null;
   }
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.links)) return null;
